@@ -878,7 +878,7 @@ if (-not (Test-Path $guardSkript)) {
         $ohne = @()
         foreach ($g in @($hcJson.hooks.PreToolUse)) {
             foreach ($h in @($g.hooks)) {
-                if ([string]$h.command -match '(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen)\.ps1' -and [string]$h.onFailure -ne 'block') { $ohne += $matches[1] }
+                if ([string]$h.command -match '(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt)\.ps1' -and [string]$h.onFailure -ne 'block') { $ohne += $matches[1] }
             }
         }
         if ($ohne.Count -gt 0) {
@@ -940,6 +940,35 @@ if (-not (Test-Path $guardSkript)) {
             Add-Check "WARN" $cat (".claude\settings.json haengt guard-finanzen.ps1 nicht fuer " + ($fehlendeEreignisse -join ' und ') + " ein: Sicherheitsmails werden dann nicht ausgeblendet bzw. der Audit beim Sessionstart nicht gemeldet. Einrichten mit 00_INDEX\scripts\hooks-einrichten.ps1 (der Agent darf es selbst ausfuehren).")
         } else {
             Add-Check "OK" $cat "Eingehaengt: guard-finanzen.ps1 (vor und nach dem Werkzeugaufruf und beim Sessionstart)."
+        }
+    }
+    # Seit 6.2: der Fremd-Modus gegen eingeschleuste Anweisungen (AGENTS.md Abschnitt 16), in drei Ereignissen. Ohne
+    # PreToolUse ist nach fremdem Inhalt nichts gesperrt; ohne PostToolUse kommt der Hinweis auf einen Fund erst spaet,
+    # ohne Stop fehlt die Pflicht, einen Fund in der Antwort zu melden.
+    $fremdSkript = Join-Path $repo "00_INDEX\scripts\guard-fremdinhalt.ps1"
+    if (-not (Test-Path $fremdSkript)) {
+        Add-Check "FAIL" $cat "guard-fremdinhalt.ps1 fehlt. Nach fremdem Inhalt (Mail, Webseite, Inbox) sind Abfluss an fremde Adressen und Aenderungen an steuernden Dateien damit nicht gesperrt. Datei aus der Zielversion holen (Skill leo-mechanik-update)."
+    } elseif (-not (Test-Path (Join-Path $repo "00_INDEX\scripts\fremdinhalt.json"))) {
+        Add-Check "FAIL" $cat "fremdinhalt.json fehlt neben guard-fremdinhalt.ps1. Ohne sie laesst der Fremd-Modus alles durch. Datei aus der Zielversion holen (Skill leo-mechanik-update)."
+    } else {
+        $fehlendeEreignisse = @()
+        try {
+            $fj = $guardSettingsText | ConvertFrom-Json
+            foreach ($ev in @('PreToolUse', 'PostToolUse', 'Stop')) {
+                $treffer = @(@($fj.hooks.$ev) | ForEach-Object { @($_.hooks) } | Where-Object { [string]$_.command -match 'guard-fremdinhalt\.ps1' })
+                if ($treffer.Count -eq 0) { $fehlendeEreignisse += $ev }
+            }
+        } catch { $fehlendeEreignisse = @('PreToolUse', 'PostToolUse', 'Stop') }
+        $fmodus = ''
+        try { $fmodus = [string]((Get-Content -LiteralPath (Join-Path $repo "00_INDEX\scripts\fremdinhalt.json") -Raw -Encoding UTF8 | ConvertFrom-Json).modus) } catch { }
+        if ($fehlendeEreignisse -contains 'PreToolUse') {
+            Add-Check "FAIL" $cat ".claude\settings.json haengt guard-fremdinhalt.ps1 nicht als PreToolUse-Hook ein: Nach fremdem Inhalt ist nichts gesperrt. Einrichten mit 00_INDEX\scripts\hooks-einrichten.ps1 (der Agent darf es selbst ausfuehren)."
+        } elseif ($fehlendeEreignisse.Count -gt 0) {
+            Add-Check "WARN" $cat (".claude\settings.json haengt guard-fremdinhalt.ps1 nicht fuer " + ($fehlendeEreignisse -join ' und ') + " ein: Eingeschleuste Anweisungen werden dann spaeter oder gar nicht gemeldet. Einrichten mit 00_INDEX\scripts\hooks-einrichten.ps1 (der Agent darf es selbst ausfuehren).")
+        } elseif ($fmodus -ne 'scharf') {
+            Add-Check "WARN" $cat ("Fremd-Modus eingehaengt, aber modus steht auf '" + $fmodus + "' (00_INDEX\scripts\fremdinhalt.json): Er protokolliert nur und sperrt nichts.")
+        } else {
+            Add-Check "OK" $cat "Eingehaengt: guard-fremdinhalt.ps1 (vor und nach dem Werkzeugaufruf und am Ende jeder Antwort, modus scharf)."
         }
     }
     # Seit 6.0: Verlangt die Organisation eine Firmenschicht (LEO_FIRMENSCHICHT aus ihrer zentralen

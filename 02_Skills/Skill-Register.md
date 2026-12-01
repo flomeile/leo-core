@@ -2,8 +2,8 @@
 titel: Skill-Register
 zweck: Zentrale Liste aller Skills mit Trigger-Wort und Dateipfad
 type: skill-register
-version: 6.1
-letzte_aenderung: 2026-11-26
+version: 6.2
+letzte_aenderung: 2026-12-01
 ---
 
 # Skill-Register

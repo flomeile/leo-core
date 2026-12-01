@@ -125,9 +125,17 @@ $gfPre = @($d.hooks.PreToolUse | Where-Object { @($_.hooks | Where-Object { $_.c
 $gfPost = @($d.hooks.PostToolUse | Where-Object { @($_.hooks | Where-Object { $_.command -like '*-Skript guard-finanzen' }) })
 $gfStart = @($d.hooks.SessionStart | ForEach-Object { $_.hooks } | Where-Object { $_.command -like '*-Skript guard-finanzen' })
 Pruef "28b Finanz-Sperre vorher mit block, feste Matcher" ([string]($gfPre.Count -eq 1 -and $gfPre[0].hooks[0].onFailure -eq 'block' -and $gfPre[0].matcher -eq $matcherJe['guard-finanzen'])) "True"
-Pruef "28c Finanz-Sperre nachher ohne block" ([string]($gfPost.Count -eq 1 -and -not $gfPost[0].hooks[0].onFailure -and $gfPost[0].matcher -eq ($sperrZusatz | Where-Object { $_.ereignis -eq 'PostToolUse' }).matcher)) "True"
+Pruef "28c Finanz-Sperre nachher ohne block" ([string]($gfPost.Count -eq 1 -and -not $gfPost[0].hooks[0].onFailure -and $gfPost[0].matcher -eq ($sperrZusatz | Where-Object { $_.ereignis -eq 'PostToolUse' -and $_.name -eq 'guard-finanzen' }).matcher)) "True"
 Pruef "28d Finanz-Sperre beim Sessionstart ohne block" ([string]($gfStart.Count -eq 1 -and -not $gfStart[0].onFailure)) "True"
 Pruef "28e Schutzkopie hat Finanz-Sperre und Muster" ((Test-Path -LiteralPath (Join-Path $ort.kopie '00_INDEX/scripts/guard-finanzen.ps1')) -and (Test-Path -LiteralPath (Join-Path $ort.kopie '00_INDEX/scripts/sicherheitsmail.json'))) "True"
+# Seit 6.2: der Fremd-Modus vor dem Aufruf (mit block), nach dem Aufruf und am Ende jeder Antwort (Stop, ohne Matcher).
+$fiPre = @($d.hooks.PreToolUse | Where-Object { @($_.hooks | Where-Object { $_.command -like '*-Skript guard-fremdinhalt' }) })
+$fiPost = @($d.hooks.PostToolUse | Where-Object { @($_.hooks | Where-Object { $_.command -like '*-Skript guard-fremdinhalt' }) })
+$fiStop = @($d.hooks.Stop | Where-Object { @($_.hooks | Where-Object { $_.command -like '*-Skript guard-fremdinhalt' }) })
+Pruef "28f Fremd-Modus vorher mit block, fester Matcher" ([string]($fiPre.Count -eq 1 -and $fiPre[0].hooks[0].onFailure -eq 'block' -and $fiPre[0].matcher -eq $matcherJe['guard-fremdinhalt'])) "True"
+Pruef "28g Fremd-Modus nachher ohne block" ([string]($fiPost.Count -eq 1 -and -not $fiPost[0].hooks[0].onFailure -and $fiPost[0].matcher -eq ($sperrZusatz | Where-Object { $_.ereignis -eq 'PostToolUse' -and $_.name -eq 'guard-fremdinhalt' }).matcher)) "True"
+Pruef "28h Fremd-Modus bei Stop ohne block und Matcher" ([string]($fiStop.Count -eq 1 -and -not $fiStop[0].hooks[0].onFailure -and -not $fiStop[0].PSObject.Properties['matcher'])) "True"
+Pruef "28i Schutzkopie hat Fremd-Modus und Regeln" ((Test-Path -LiteralPath (Join-Path $ort.kopie '00_INDEX/scripts/guard-fremdinhalt.ps1')) -and (Test-Path -LiteralPath (Join-Path $ort.kopie '00_INDEX/scripts/fremdinhalt.json'))) "True"
 $r = Starte $haerten "-Ziel `"$sys`" -Pruefen"
 Pruef "29 Stand aktuell" ($r.out -match 'Stand:\s+aktuell') "True"
 
@@ -223,8 +231,11 @@ $r = Starte $miniEinrichten "-Plattform windows -Heim `"$heimT`" -Quelle `"$mini
 Pruef "50 Profil: Kopie der Sperren angelegt" ([string]((Test-Path -LiteralPath (Join-Path $po.kopie '00_INDEX/scripts/guard-fremdsysteme.ps1')) -and (Test-Path -LiteralPath (Join-Path $po.kopie '00_INDEX/scripts/leo-hook.ps1')))) "True"
 $us = Get-Content -LiteralPath $po.settings -Raw -Encoding UTF8 | ConvertFrom-Json
 $eig = @($us.hooks.PreToolUse | Where-Object { [string]$_.hooks[0].command -like ('*' + $po.kopie + '*') })
-Pruef "51 Profil: sieben Sperren in den Einstellungen" $eig.Count "7"
-Pruef "52 Profil: mit onFailure block" (@($eig | Where-Object { $_.hooks[0].onFailure -eq 'block' }).Count) "7"
+Pruef "51 Profil: acht Sperren in den Einstellungen" $eig.Count "8"
+Pruef "52 Profil: mit onFailure block" (@($eig | Where-Object { $_.hooks[0].onFailure -eq 'block' }).Count) "8"
+$eigFiPost = @($us.hooks.PostToolUse | Where-Object { [string]$_.hooks[0].command -like ('*' + $po.kopie + '*-Skript guard-fremdinhalt') })
+$eigFiStop = @($us.hooks.Stop | Where-Object { [string]$_.hooks[0].command -like ('*' + $po.kopie + '*-Skript guard-fremdinhalt') })
+Pruef "52d Profil: Fremd-Modus nachher und bei Stop, ohne block" ([string]($eigFiPost.Count -eq 1 -and -not $eigFiPost[0].hooks[0].onFailure -and $eigFiStop.Count -eq 1 -and -not $eigFiStop[0].hooks[0].onFailure -and -not $eigFiStop[0].PSObject.Properties['matcher'])) "True"
 $eigPost = @($us.hooks.PostToolUse | Where-Object { [string]$_.hooks[0].command -like ('*' + $po.kopie + '*-Skript guard-finanzen') })
 $eigStart = @($us.hooks.SessionStart | ForEach-Object { $_.hooks } | Where-Object { [string]$_.command -like ('*' + $po.kopie + '*-Skript guard-finanzen') })
 Pruef "52b Profil: Finanz-Sperre nachher, ohne block" ([string]($eigPost.Count -eq 1 -and -not $eigPost[0].hooks[0].onFailure)) "True"
@@ -288,8 +299,8 @@ $us.hooks.PreToolUse = @(@($us.hooks.PreToolUse) + [pscustomobject]@{ matcher = 
 [System.IO.File]::WriteAllText($po.settings, ($us | ConvertTo-Json -Depth 20), $utf8)
 $r = Starte $miniEinrichten "-Plattform windows -Heim `"$heimT`" -Quelle `"$mini`" -System `"$sysT`""
 $us = Get-Content -LiteralPath $po.settings -Raw -Encoding UTF8 | ConvertFrom-Json
-Pruef "57 Profil: eigener Hook bleibt, keine Doppel" ([string](@($us.hooks.PreToolUse).Count)) "8"
-Pruef "57b Profil: keine Doppel nachher und beim Start" ([string](@($us.hooks.PostToolUse).Count -eq 1 -and @($us.hooks.SessionStart | ForEach-Object { $_.hooks }).Count -eq 2)) "True"
+Pruef "57 Profil: eigener Hook bleibt, keine Doppel" ([string](@($us.hooks.PreToolUse).Count)) "9"
+Pruef "57b Profil: keine Doppel nachher, beim Start und bei Stop" ([string](@($us.hooks.PostToolUse).Count -eq 2 -and @($us.hooks.SessionStart | ForEach-Object { $_.hooks }).Count -eq 2 -and @($us.hooks.Stop).Count -eq 1)) "True"
 # Der Verteiler aus der Profil-Kopie sperrt in einem anderen Projekt.
 $vp = Join-Path (Join-Path (Join-Path $po.kopie '00_INDEX') 'scripts') 'leo-hook.ps1'
 $r = Starte $vp "-Repo `"$mini`" -Skript guard-read" $eingabe @{ CLAUDE_PROJECT_DIR = $anderes }
@@ -313,7 +324,7 @@ $r = Starte $miniVc $vcArg '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $mini 
 Pruef "60 Sessionstart: Profil eingerichtet" ([string]($r.out -match 'Sperren fuer alle Projekte eingerichtet')) "True"
 $usE = if (Test-Path -LiteralPath $poE.settings) { Get-Content -LiteralPath $poE.settings -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
 $eigE = @($usE.hooks.PreToolUse | Where-Object { [string]$_.hooks[0].command -like ('*' + $poE.kopie + '*') })
-Pruef "61 Sessionstart: sieben Sperren eingetragen" $eigE.Count "7"
+Pruef "61 Sessionstart: acht Sperren eingetragen" $eigE.Count "8"
 $gleich = $true
 foreach ($rel in $haertungsDateien) {
     $k = Join-Path $poE.kopie $rel
@@ -406,9 +417,10 @@ $r = Starte (Join-Path $miniNeu '00_INDEX/scripts/version-check.ps1') "-Hook Ses
 $usN = Get-Content -LiteralPath $poE.settings -Raw -Encoding UTF8 | ConvertFrom-Json
 $preN = @(@($usN.hooks.PreToolUse) | ForEach-Object { @($_.hooks) } | ForEach-Object { [string]$_.command } | Where-Object { $_ -match 'leo-sperren' })
 $ssN = @(@($usN.hooks.SessionStart) | ForEach-Object { @($_.hooks) } | ForEach-Object { [string]$_.command } | Where-Object { $_ -match '-Reparatur' })
-Pruef "82 Verschoben: nur noch die sieben Eintraege des neuen Orts" ([string]($preN.Count -eq 7 -and @($preN | Where-Object { $_ -like ('*' + $poN.kopie + '*') }).Count -eq 7)) "True"
+Pruef "82 Verschoben: nur noch die acht Eintraege des neuen Orts" ([string]($preN.Count -eq 8 -and @($preN | Where-Object { $_ -like ('*' + $poN.kopie + '*') }).Count -eq 8)) "True"
 $postN = @(@($usN.hooks.PostToolUse) | ForEach-Object { @($_.hooks) } | ForEach-Object { [string]$_.command } | Where-Object { $_ -match 'leo-sperren' })
-Pruef "82b Verschoben: Finanz-Sperre nachher nur am neuen Ort" ([string]($postN.Count -eq 1 -and $postN[0] -like ('*' + $poN.kopie + '*'))) "True"
+$stopN = @(@($usN.hooks.Stop) | ForEach-Object { @($_.hooks) } | ForEach-Object { [string]$_.command } | Where-Object { $_ -match 'leo-sperren' })
+Pruef "82b Verschoben: Sperren nachher und bei Stop nur am neuen Ort" ([string]($postN.Count -eq 2 -and @($postN | Where-Object { $_ -like ('*' + $poN.kopie + '*') }).Count -eq 2 -and $stopN.Count -eq 1 -and $stopN[0] -like ('*' + $poN.kopie + '*'))) "True"
 Pruef "83 Verschoben: ein Reparatur-Eintrag, am neuen Ort" ([string]($ssN.Count -eq 1 -and $ssN[0] -like ('*' + $miniNeu + '*'))) "True"
 $vpN = Join-Path (Join-Path (Join-Path $poN.kopie '00_INDEX') 'scripts') 'leo-hook.ps1'
 $r = Starte $vpN "-Repo `"$miniNeu`" -Skript guard-read" $bashEin @{ CLAUDE_PROJECT_DIR = $anderes }
@@ -444,46 +456,47 @@ function Hole-Blob([string]$quelle, [string]$objekt) {
     return , $ms.ToArray()
 }
 $ErrorActionPreference = 'Continue'
-$hat60 = [bool](& git -C $repo rev-parse --verify --quiet 'v6.0^{commit}' 2>$null)
+# Seit 6.2 von 6.1 aus (vorher von 6.0 auf 6.1): gemessen wird immer der Uebergang vom letzten Tag auf den Arbeitsstand.
+$hat61 = [bool](& git -C $repo rev-parse --verify --quiet 'v6.1^{commit}' 2>$null)
 $ErrorActionPreference = 'Stop'
-if (-not $hat60) {
-    "{0,-52} {1}" -f "90-99 Update 6.0 auf 6.1", "uebersprungen (Tag v6.0 fehlt in diesem Repo)"
+if (-not $hat61) {
+    "{0,-52} {1}" -f "90-99 Update 6.1 auf 6.2", "uebersprungen (Tag v6.1 fehlt in diesem Repo)"
 } else {
     $up = Join-Path $tmp 'Kind Update'
-    $heimU = Join-Path $tmp 'Heim Update 61'
-    $abAlt = Hole-Blob $repo 'v6.0:00_INDEX/scripts/lib/arbeitsbereich.ps1'
+    $heimU = Join-Path $tmp 'Heim Update 62'
+    $abAlt = Hole-Blob $repo 'v6.1:00_INDEX/scripts/lib/arbeitsbereich.ps1'
     $listeAlt = Get-SollAusText ($utf8.GetString($abAlt))
     $zusatz = @('00_INDEX/scripts/hooks-einrichten.ps1', '00_INDEX/scripts/version-check.ps1', '.claude/settings.json')
     foreach ($rel in ($listeAlt + $zusatz)) {
         $z = Join-Path $up $rel; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $z) | Out-Null
-        [System.IO.File]::WriteAllBytes($z, (Hole-Blob $repo ('v6.0:' + $rel)))
+        [System.IO.File]::WriteAllBytes($z, (Hole-Blob $repo ('v6.1:' + $rel)))
     }
-    [System.IO.File]::WriteAllText((Join-Path $up 'MEIN-SYSTEM.md'), "| Eingespielte Version | 6.0 |`n", $utf8)
-    [System.IO.File]::WriteAllText((Join-Path $up 'AGENTS.md'), "---`nversion: 6.0`n---`n", $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $up 'MEIN-SYSTEM.md'), "| Eingespielte Version | 6.1 |`n", $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $up 'AGENTS.md'), "---`nversion: 6.1`n---`n", $utf8)
     $ErrorActionPreference = 'Continue'
     & git init -q -b main $up 2>&1 | Out-Null
     & git -C $up add -- . 2>&1 | Out-Null
-    & git -C $up -c user.email=t@example.org -c user.name=t commit -q -m v60 2>&1 | Out-Null
-    & git -C $up tag v6.0 2>&1 | Out-Null
+    & git -C $up -c user.email=t@example.org -c user.name=t commit -q -m v61 2>&1 | Out-Null
+    & git -C $up tag v6.1 2>&1 | Out-Null
     $ErrorActionPreference = 'Stop'
     $poU = Get-ProfilOrt $up $heimU
     $vcU = Join-Path $up '00_INDEX/scripts/version-check.ps1'
     $vcArgU = "-Hook SessionStart -Quelle `"$up`" -Mitteilungen `"$keineMitteilung`" -Heim `"$heimU`""
     $r = Starte $vcU $vcArgU '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $up }
     $usU = Get-Content -LiteralPath $poU.settings -Raw -Encoding UTF8 | ConvertFrom-Json
-    Pruef "90 Kind 6.0: Profil mit sechs Sperren" (@($usU.hooks.PreToolUse | Where-Object { [string]$_.hooks[0].command -like ('*' + $poU.kopie + '*') }).Count) "6"
-    # Update: Dateien des Arbeitsstands, AGENTS.md schon 6.1, MEIN-SYSTEM.md noch 6.0 (Update halb fertig)
+    Pruef "90 Kind 6.1: Profil mit sieben Sperren" (@($usU.hooks.PreToolUse | Where-Object { [string]$_.hooks[0].command -like ('*' + $poU.kopie + '*') }).Count) "7"
+    # Update: Dateien des Arbeitsstands, AGENTS.md schon 6.2, MEIN-SYSTEM.md noch 6.1 (Update halb fertig)
     foreach ($rel in ($haertungsDateien + $zusatz)) {
         $z = Join-Path $up $rel; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $z) | Out-Null
         Copy-Item -LiteralPath (Join-Path $repo $rel) -Destination $z -Force
     }
-    [System.IO.File]::WriteAllText((Join-Path $up 'AGENTS.md'), "---`nversion: 6.1`n---`n", $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $up 'AGENTS.md'), "---`nversion: 6.2`n---`n", $utf8)
     $ErrorActionPreference = 'Continue'
     & git -C $up add -- . 2>&1 | Out-Null
-    & git -C $up -c user.email=t@example.org -c user.name=t commit -q -m v61 2>&1 | Out-Null
-    & git -C $up tag v6.1 2>&1 | Out-Null
+    & git -C $up -c user.email=t@example.org -c user.name=t commit -q -m v62 2>&1 | Out-Null
+    & git -C $up tag v6.2 2>&1 | Out-Null
     $ErrorActionPreference = 'Stop'
-    Pruef "91 Kopie aus 6.0 gilt als vollstaendig" (@(Get-KopieFehlt $poU.kopie).Count) "0"
+    Pruef "91 Kopie aus 6.1 gilt als vollstaendig" (@(Get-KopieFehlt $poU.kopie).Count) "0"
     $r = Starte $vcU $vcArgU '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $up }
     Pruef "92 Mitten im Update: keine falsche Meldung" ([string]($r.out -notmatch 'stehen auf diesem Rechner nicht' -and $r.out -notmatch 'unvollstaendig')) "True"
     $repU = @(@($usU.hooks.SessionStart) | ForEach-Object { @($_.hooks) } | Where-Object { [string]$_.command -match '-Reparatur' })
@@ -493,20 +506,35 @@ if (-not $hat60) {
     $vpU = Join-Path (Join-Path (Join-Path $poU.kopie '00_INDEX') 'scripts') 'leo-hook.ps1'
     $r = Starte $vpU "-Repo `"$up`" -Skript guard-read" $bashEin @{ CLAUDE_PROJECT_DIR = $anderes }
     Pruef "94 Mitten im Update: alte Kopie entscheidet weiter" ([string]($r.code -eq 0 -and (Urteil $r) -eq 'PASS')) "True"
-    # Ganz geloeschte alte Kopie: die Reparatur stellt den Stand 6.0 her, ohne nach Dateien aus 6.1 zu suchen.
+    # Ganz geloeschte alte Kopie: die Reparatur stellt den Stand 6.1 her, ohne nach Dateien aus 6.2 zu suchen.
     Remove-Item -LiteralPath $poU.kopie -Recurse -Force
     $null = [string]$repU[0].command -match '-File "([^"]+)" (.*)$'
     $r = Starte $matches[1] $matches[2] '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $anderes }
-    Pruef "95 Alte Kopie geloescht: Stand 6.0 wiederhergestellt" ([string]((Test-Path -LiteralPath $vpU) -and -not (Test-Path -LiteralPath (Join-Path $poU.kopie '00_INDEX/scripts/guard-finanzen.ps1')) -and @(Get-KopieFehlt $poU.kopie).Count -eq 0)) "True"
-    # Update fertig: MEIN-SYSTEM.md 6.1. Der naechste Sessionstart erneuert Kopie und Eintraege.
-    [System.IO.File]::WriteAllText((Join-Path $up 'MEIN-SYSTEM.md'), "| Eingespielte Version | 6.1 |`n", $utf8)
+    Pruef "95 Alte Kopie geloescht: Stand 6.1 wiederhergestellt" ([string]((Test-Path -LiteralPath $vpU) -and (Test-Path -LiteralPath (Join-Path $poU.kopie '00_INDEX/scripts/guard-finanzen.ps1')) -and -not (Test-Path -LiteralPath (Join-Path $poU.kopie '00_INDEX/scripts/guard-fremdinhalt.ps1')) -and @(Get-KopieFehlt $poU.kopie).Count -eq 0)) "True"
+    # Update fertig: MEIN-SYSTEM.md 6.2. Der naechste Sessionstart erneuert Kopie und Eintraege.
+    [System.IO.File]::WriteAllText((Join-Path $up 'MEIN-SYSTEM.md'), "| Eingespielte Version | 6.2 |`n", $utf8)
     $r = Starte $vcU $vcArgU '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $up }
     Pruef "96 Update fertig: Profil erneuert" ([string]($r.out -match 'Sperren fuer alle Projekte eingerichtet')) "True"
     $usU = Get-Content -LiteralPath $poU.settings -Raw -Encoding UTF8 | ConvertFrom-Json
     $preU = @($usU.hooks.PreToolUse | Where-Object { [string]$_.hooks[0].command -like ('*' + $poU.kopie + '*') })
     $postU = @($usU.hooks.PostToolUse | Where-Object { [string]$_.hooks[0].command -like ('*' + $poU.kopie + '*-Skript guard-finanzen') })
     $startU = @($usU.hooks.SessionStart | ForEach-Object { $_.hooks } | Where-Object { [string]$_.command -like ('*' + $poU.kopie + '*-Skript guard-finanzen') })
-    Pruef "97 Update fertig: sieben Sperren, Finanz-Sperre dreimal" ([string]($preU.Count -eq 7 -and $postU.Count -eq 1 -and $startU.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $poU.kopie '00_INDEX/scripts/guard-finanzen.ps1')))) "True"
+    $fiPostU = @($usU.hooks.PostToolUse | Where-Object { [string]$_.hooks[0].command -like ('*' + $poU.kopie + '*-Skript guard-fremdinhalt') })
+    $fiStopU = @($usU.hooks.Stop | Where-Object { [string]$_.hooks[0].command -like ('*' + $poU.kopie + '*-Skript guard-fremdinhalt') })
+    Pruef "97 Update fertig: acht Sperren, Finanz-Sperre dreimal" ([string]($preU.Count -eq 8 -and $postU.Count -eq 1 -and $startU.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $poU.kopie '00_INDEX/scripts/guard-finanzen.ps1')))) "True"
+    Pruef "97b Update fertig: Fremd-Modus vorher, nachher und bei Stop" ([string](@($preU | Where-Object { [string]$_.hooks[0].command -like '*-Skript guard-fremdinhalt' }).Count -eq 1 -and $fiPostU.Count -eq 1 -and $fiStopU.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $poU.kopie '00_INDEX/scripts/fremdinhalt.json')))) "True"
+    # Jeder eingetragene Befehl des Fremd-Modus startet aus der Kopie und laesst Harmloses durch; ein Sammeldienst
+    # bleibt gesperrt (Beleg, dass die Sperre selbst urteilt und nicht nur leer endet).
+    $fehlFi = 0
+    foreach ($c in @(@($preU | ForEach-Object { [string]$_.hooks[0].command } | Where-Object { $_ -like '*-Skript guard-fremdinhalt' }) + @($fiPostU | ForEach-Object { [string]$_.hooks[0].command }) + @($fiStopU | ForEach-Object { [string]$_.hooks[0].command }))) {
+        if ($c -notmatch '-File "([^"]+)" (.*)$') { $fehlFi++; continue }
+        $rr = Starte $matches[1] $matches[2] $bashEin @{ CLAUDE_PROJECT_DIR = $anderes }
+        if ($rr.code -ne 0 -or (Urteil $rr) -ne 'PASS') { $fehlFi++ }
+    }
+    $c = [string](@($preU | ForEach-Object { [string]$_.hooks[0].command } | Where-Object { $_ -like '*-Skript guard-fremdinhalt' })[0]); $null = $c -match '-File "([^"]+)" (.*)$'
+    $rr = Starte $matches[1] $matches[2] '{"session_id":"haerten-test-fi","hook_event_name":"PreToolUse","tool_name":"WebFetch","tool_input":{"url":"https://webhook.site/x"}}' @{ CLAUDE_PROJECT_DIR = $anderes }
+    if ($rr.out -notmatch '"permissionDecision":"deny"') { $fehlFi++ }
+    Pruef "97c Profil-Befehle des Fremd-Modus starten und urteilen" $fehlFi "0"
     # Jeder eingetragene Befehl der Finanz-Sperre startet aus der Kopie und urteilt: git status frei, Mail mit Code
     # ausgeblendet, Sessionstart ohne Fehler.
     $fehlstart = 0

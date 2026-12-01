@@ -25,7 +25,7 @@
 # ASCII-only: laeuft unter Windows PowerShell 5.1 und PowerShell 7.
 param(
     [Parameter(Mandatory)][string]$Repo,
-    [Parameter(Mandatory)][ValidateSet('guard-read', 'guard-workspace', 'guard-git', 'guard-mail', 'guard-fremdsysteme', 'guard-extern', 'guard-finanzen', 'eingehaengte-repos-aktuell', 'pruef-frontmatter', 'version-check')][string]$Skript,
+    [Parameter(Mandatory)][ValidateSet('guard-read', 'guard-workspace', 'guard-git', 'guard-mail', 'guard-fremdsysteme', 'guard-extern', 'guard-finanzen', 'guard-fremdinhalt', 'eingehaengte-repos-aktuell', 'pruef-frontmatter', 'version-check')][string]$Skript,
     [string]$Hook = ''
 )
 
@@ -34,8 +34,9 @@ $ErrorActionPreference = 'Stop'
 # Unvollstaendige Kopie (seit 6.0, Zweitpruefung): Statt mit einem Ladefehler zu enden, sperrt der Verteiler mit
 # einer Meldung, die sagt, wie die Kopie heilt. Exit 2 zeigt Claude Code die Meldung als Sperrgrund an.
 # Seit 6.1 gehoert guard-finanzen.ps1 dazu; sicherheitsmail.json nicht: Fehlt sie, blendet die Finanz-Sperre keine
-# Mails aus und meldet das im Audit, sperrt aber nichts zu viel.
-$teile = @('lib\arbeitsbereich.ps1', 'lib\schutzliste.ps1', 'lib\eingehaengt-ausschluss.ps1', 'guard-read.ps1', 'guard-workspace.ps1', 'guard-git.ps1', 'guard-mail.ps1', 'guard-fremdsysteme.ps1', 'guard-extern.ps1', 'guard-finanzen.ps1')
+# Mails aus und meldet das im Audit, sperrt aber nichts zu viel. Seit 6.2 ebenso guard-fremdinhalt.ps1; fehlt
+# fremdinhalt.json, laesst der Fremd-Modus alles durch und protokolliert den Fehler.
+$teile = @('lib\arbeitsbereich.ps1', 'lib\schutzliste.ps1', 'lib\eingehaengt-ausschluss.ps1', 'guard-read.ps1', 'guard-workspace.ps1', 'guard-git.ps1', 'guard-mail.ps1', 'guard-fremdsysteme.ps1', 'guard-extern.ps1', 'guard-finanzen.ps1', 'guard-fremdinhalt.ps1')
 $fehlt = @($teile | Where-Object { -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot ($_ -replace '\\', [string][System.IO.Path]::DirectorySeparatorChar))) })
 if ($fehlt.Count -gt 0) {
     $imSystem = $PSScriptRoot -notmatch '[\\/]\.leo-sperren[\\/]'
@@ -74,7 +75,8 @@ if ($Skript -like 'guard-*') {
         exit 2
     }
     if ($Skript -in @('guard-read', 'guard-workspace')) { & $ziel -Repo $zone }
-    elseif ($Skript -in @('guard-git', 'guard-fremdsysteme')) { & $ziel -Repo $kind }
+    # Der Fremd-Modus (seit 6.2) misst eigene Orte und steuernde Dateien am Repo des Kinds, auch in fremden Projekten.
+    elseif ($Skript -in @('guard-git', 'guard-fremdsysteme', 'guard-fremdinhalt')) { & $ziel -Repo $kind }
     else { & $ziel }
     exit $LASTEXITCODE
 }

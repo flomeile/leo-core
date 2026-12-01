@@ -2,8 +2,8 @@
 titel: Kern-Dateien
 zweck: Legt fest, welche Dateien zum Grundgerüst gehören und bei einem Update ersetzt werden dürfen, und welche dir gehören
 type: systemdoku
-version: 6.1
-stand: 2026-11-26
+version: 6.2
+stand: 2026-12-01
 ---
 
 # Kern-Dateien: was ein Update anfassen darf
@@ -51,11 +51,11 @@ Diese Dateien sind Mechanik. Sie sind bei allen Nutzern identisch und sollen es 
 | `00_INDEX\scripts\hooks-einrichten.ps1` | Schreibt die Kern-Hooks in `.claude\settings.json` und `.codex\hooks.json` für die Plattform dieses Rechners (Windows `powershell`, macOS/Linux absoluter `pwsh`-Pfad, in Codex der ausgeschriebene Repo-Pfad) und setzt `onFailure: block` auf die Sperren; seit 5.3 trägt es den Eintrag der Versionsprüfung unter `SessionStart` selbst ein und ersetzt einen beschädigten, seit 6.0 ebenso die beiden neuen Sperren; seit 6.0 richtet es ohne Härtung die Sperren für alle Projekte in den persönlichen Einstellungen ein, aus dem auf GitHub geprüften Versionsstand (mit `-NurProfil` ruft es die Versionsprüfung beim Sessionstart selbst auf) und trägt dort einen Eintrag beim Sessionstart ein, der eine unvollständige Kopie in jedem Projekt ohne Netz aus dem geprüften Commit wiederherstellt (`-Reparatur`, im Kind über die Versionsprüfung mit `-ImKind`), und räumt die Einträge eines verschobenen oder gelöschten Repos ab; der Agent darf es selbst ausführen (Abschnitt 18, seit 5.1) |
 | `00_INDEX\scripts\sperre-haerten.ps1` | Härtung mit verwalteten Einstellungen: Schutzkopie der Sperren und Listen im Systemordner, eigene Datei in `managed-settings.d` mit `allowManagedHooksOnly`; nur du führst es aus, mit Bestätigung der Adminrechte, und nach jedem Update erneut (Abschnitt 18, seit 5.1) |
 | `00_INDEX\scripts\leo-hook.ps1` | Verteiler für die Hooks aus den verwalteten oder den persönlichen Einstellungen: startet die Sperren aus einer Kopie ausserhalb des Repos (seit 5.1), seit 6.0 in jedem Projekt des Rechners, ausserhalb des Leo-Kinds mit dem Projektordner als Arbeitsbereich; ist die Kopie unvollständig, sperrt er mit einer Meldung, die den Weg zur Heilung nennt |
-| `00_INDEX\scripts\haerten-tests.ps1` | Regressionsreihe für Hook-Einrichtung, Härtung, Verteiler und Sperren im Benutzerprofil samt Versionsprüfung beim Sessionstart und Reparatur einer unvollständigen Kopie ohne Netz, auch im Kind mitten im Update und nach einem verschobenen Repo, 91 Fälle, in einem Testordner ohne Adminrechte und ohne das echte Benutzerprofil; die Fälle für macOS/Linux sind als ungeprüft markiert (seit 5.1) |
+| `00_INDEX\scripts\haerten-tests.ps1` | Regressionsreihe für Hook-Einrichtung, Härtung, Verteiler und Sperren im Benutzerprofil samt Versionsprüfung beim Sessionstart und Reparatur einer unvollständigen Kopie ohne Netz, auch im Kind mitten im Update und nach einem verschobenen Repo, 119 Fälle, in einem Testordner ohne Adminrechte und ohne das echte Benutzerprofil; die Fälle für macOS/Linux sind als ungeprüft markiert (seit 5.1) |
 | `00_INDEX\scripts\guard-git.ps1` | Sperre gegen pauschales Stagen (`git add -A`, `--all`, `.`, seit 3.3), gegen Pushes auf den Standardzweig fremder Repos und auf Adressen statt Remotes, gegen schreibende `gh api`-Aufrufe am Pull Request vorbei und gegen jedes Mergen (`gh pr merge`, Merge über `gh api`, seit 6.0); als Hook wirksam in jedem Berechtigungsmodus (Abschnitt 12) |
 | `00_INDEX\scripts\guard-git-tests.ps1` | Regressionsreihe dafür mit Wegwerf-Repos, 129 Fälle (seit 3.3, seit 6.0 mit Push und Merge, seit dem Schlusstest von 6.0 mit Umgehungen über Starter, Einstellungen und Remotes) |
 | `00_INDEX\scripts\guard-mail.ps1` | Mailversand-Sperre: jede Mail aus einer Session geht nur über `lib\gmail-senden.py`, jeder andere Sendeweg ist blockiert (Abschnitt 16, seit 3.4) |
-| `00_INDEX\scripts\guard-mail-tests.ps1` | Regressionsreihe für die Mailversand-Sperre (seit 3.4) |
+| `00_INDEX\scripts\guard-mail-tests.ps1` | Regressionsreihe für die Mailversand-Sperre, 22 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 3.4) |
 | `00_INDEX\scripts\guard-fremdsysteme.ps1` | Sperre für Fremdsysteme: Schreiben in Google, Microsoft 365 und vergleichbare Dienste nur über ein Werkzeug mit Freigabefenster, Schlüsseldateien aus Schutzlisten, keine Schlüssel in Repos, Pflicht der Firmenschicht (Abschnitt 16, seit 6.0) |
 | `00_INDEX\scripts\guard-fremdsysteme-tests.ps1` | Regressionsreihe dafür, 86 Fälle (seit 6.0) |
 | `00_INDEX\scripts\guard-extern.ps1` | Connector-Sperre: Versenden (auch Posten und Einladen), Löschen, Teilen, Mergen und Schreiben in Google über einen Connector gesperrt, Freigabe nur durch den Besitzer (Abschnitt 16, seit 6.0) |
@@ -63,6 +63,9 @@ Diese Dateien sind Mechanik. Sie sind bei allen Nutzern identisch und sollen es 
 | `00_INDEX\scripts\guard-finanzen.ps1` | Finanz-Sperre: Geldplattformen, gespeicherte Anmeldedaten, Webmail und Konto-Sicherheitsseiten gesperrt, Sicherheitsmails in Werkzeugausgaben ausgeblendet, Sicherheits-Audit beim Sessionstart und im Health-Check (Abschnitt 18, seit 6.1) |
 | `00_INDEX\scripts\guard-finanzen-tests.ps1` | Regressionsreihe dafür, 113 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.1) |
 | `00_INDEX\scripts\sicherheitsmail.json` | Muster für Sicherheitsmails (Einmalcodes, Anmelde- und Passwortlinks), gelesen von der Finanz-Sperre aus jeder Kopie der Sperren (seit 6.1) |
+| `00_INDEX\scripts\guard-fremdinhalt.ps1` | Fremd-Modus gegen eingeschleuste Anweisungen: nach fremdem Inhalt Rückfrage vor Abrufen auf Adressen aus dem fremden Text, vor Senden an fremde Hosts und vor Übernahmen in steuernde Dateien, Sammeldienste immer gesperrt, Suche nach eingeschleusten Anweisungen und Meldepflicht am Ende der Antwort (Abschnitt 16, seit 6.2) |
+| `00_INDEX\scripts\guard-fremdinhalt-tests.ps1` | Regressionsreihe dafür, 103 Fälle mit Wegwerf-Repo und nachgebauten Verläufen, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.2) |
+| `00_INDEX\scripts\fremdinhalt.json` | Regeln des Fremd-Modus: Modus, was als fremd gilt, steuernde Dateien, Sammeldienste, Muster eingeschleuster Anweisungen; gelesen aus jeder Kopie der Sperren (seit 6.2) |
 | `00_INDEX\scripts\lib\schutzliste.ps1` | Liest die Schutzlisten der eingehängten Repos aus ihrer Fassung auf GitHub und prüft die Pflicht der Firmenschicht (seit 6.0) |
 | `00_INDEX\scripts\pruef-frontmatter.ps1` | Frontmatter-Prüfung nach jedem Schreiben: gibt ungültiges YAML im Frontmatter einer geschriebenen `.md` sofort zur Reparatur zurück und erinnert an `stand:`, wenn das Datum vor heute liegt (Abschnitte 5 und 7, seit 4.9) |
 | `00_INDEX\scripts\lib\frontmatter-pruefung.ps1` | Die Prüfregeln für Frontmatter, gemeinsam für den Hook und den Health-Check (Kategorie `Frontmatter`), damit beide dasselbe melden (seit 4.9) |

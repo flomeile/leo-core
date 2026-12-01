@@ -8,9 +8,12 @@
 #   pwsh -NoProfile -ExecutionPolicy Bypass -File "<Repo>\00_INDEX\scripts\guard-mail-tests.ps1"
 # Optional gegen eine Arbeitskopie: ... -Skript "<Repo>\00_INDEX\scripts\guard-mail-neu.ps1"
 #
+# Unter Windows PowerShell 5.1 (so laeuft der Hook unter Windows im Betrieb): ... -Exe powershell
+#
 # Bewusst ASCII-only: laeuft unter Windows PowerShell 5.1 genauso wie unter PowerShell 7.
 param(
-    [string]$Skript = (Join-Path $PSScriptRoot 'guard-mail.ps1')
+    [string]$Skript = (Join-Path $PSScriptRoot 'guard-mail.ps1'),
+    [string]$Exe = ''   # seit 6.2: Interpreter, mit dem der Hook gestartet wird (Standard pwsh)
 )
 
 $isWindowsHost = [System.IO.Path]::DirectorySeparatorChar -eq '\'
@@ -20,6 +23,7 @@ $sender = Join-Path $repo '00_INDEX\scripts\lib\gmail-senden.py'
 $psExe = (Get-Command $(if ($isWindowsHost) { 'pwsh.exe' } else { 'pwsh' }) -ErrorAction SilentlyContinue).Source
 if (-not $psExe -and $isWindowsHost) { $psExe = (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source }
 if (-not $psExe) { "Kein passender PowerShell-Interpreter gefunden."; exit 1 }
+if ($Exe) { $psExe = (Get-Command $Exe -ErrorAction Stop).Source }
 
 $faelle = @(
     @{ n = "1 smtplib in python -c";           erw = "DENY"; tool = "Bash";       cmd = "python -c `"import smtplib; s=smtplib.SMTP('x')`"" }
@@ -43,6 +47,9 @@ $faelle = @(
     @{ n = "18 mailx als Befehl";              erw = "DENY"; tool = "Bash";       cmd = "echo x | mailx -s Betreff a@example.org" }
     @{ n = "19 Send-MgUserMail";               erw = "DENY"; tool = "PowerShell"; cmd = "Send-MgUserMail -UserId me -BodyParameter `$p" }
     @{ n = "20 Wort mail im Text frei";        erw = "PASS"; tool = "Bash";       cmd = "grep -n mail 10_System/Technik.md" }
+    # Seit 6.2: "(Mail vom ..." in einem Text galt als Mailer-Befehl und sperrte den ganzen Aufruf.
+    @{ n = "21 (Mail vom ...) im Text frei";   erw = "PASS"; tool = "PowerShell"; cmd = "`$b = @'`nWarum: Termin vorgeschlagen (Mail vom 30.11.2026, Verein).`n'@`n& .\00_INDEX\scripts\notiz.ps1 -Text `$b" }
+    @{ n = "22 (mail -s ...) als Befehl";      erw = "DENY"; tool = "Bash";       cmd = "(mail -s Betreff a@example.org < m.txt)" }
 )
 
 function Ruf($skript, $fall, $exe) {
