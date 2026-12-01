@@ -12,7 +12,8 @@
 # Benutzerkontensteuerung oder ein Passwortfenster bestaetigen, das man nicht selbst ausgeloest hat.
 #
 # WAS ES EINRICHTET:
-#   1. Eine Schutzkopie der sieben Sperren (seit 6.1; die Finanz-Sperre samt sicherheitsmail.json), ihrer gemeinsamen
+#   1. Eine Schutzkopie der acht Sperren (seit 6.1 die Finanz-Sperre samt sicherheitsmail.json, seit 6.2 der
+#      Fremd-Modus samt fremdinhalt.json), ihrer gemeinsamen
 #      Logik, des Verteilers leo-hook.ps1 und der drei Freigabelisten unter <Systemordner>\leo\<Repo-Name>.
 #   2. Eine eigene Datei in <Systemordner>\managed-settings.d (eine bestehende managed-settings.json
 #      der IT bleibt unangetastet) mit:
@@ -229,7 +230,7 @@ try {
     # --- Verwaltete Einstellungen ---------------------------------------------------------------
     $exe = if ($isWindowsHost) { 'powershell -NoProfile -ExecutionPolicy Bypass -File' } else { '"' + (Join-Path $PSHOME 'pwsh') + '" -NoProfile -File' }
     $verteiler = Join-Path (Join-Path (Join-Path $ort.kopie '00_INDEX') 'scripts') 'leo-hook.ps1'
-    $kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(?:\s+-Hook\s+(\w+))?'
+    $kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(?:\s+-Hook\s+(\w+))?'
     $settings = Get-Content -LiteralPath (Join-Path (Join-Path $repo '.claude') 'settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $hooks = [ordered]@{}
     $fremd = @()

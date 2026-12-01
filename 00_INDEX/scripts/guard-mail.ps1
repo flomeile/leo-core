@@ -75,7 +75,8 @@ $sendewege = @(
     'outlook\.application',              # Outlook COM
     # Seit der vierten Pruefung von 6.0: weitere Mailer und Wege.
     'yagmail', 'nodemailer', '\bswaks\b', 'smtps?://', 'Send-MgUserMail',
-    '(^|[;&|(]\s*)(mailx?|mutt)(\.exe)?\s'
+    # Gross/klein genau (seit 6.2): "(Mail vom ...)" in einem Text ist kein Befehl; die Mailer heissen klein.
+    '(?-i)(^|[;&|(]\s*)(mailx?|mutt)(\.exe)?\s'
 )
 foreach ($muster in $sendewege) {
     if ($cmd -match $muster) { Write-Decision "deny" $grund }

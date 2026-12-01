@@ -85,10 +85,11 @@ if ($Plattform -eq 'posix' -and -not $Pwsh) {
     if (-not $Pwsh) { "PowerShell 7 (pwsh) nicht gefunden. Auf dem Mac installieren mit: brew install --cask powershell"; exit 2 }
 }
 
-$kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(.*)$'
+$kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(.*)$'
 $sperren = $sperrNamen
 # $matcherJe steht seit der vierten Pruefung von 6.0 in lib\arbeitsbereich.ps1 (gemeinsam mit sperre-haerten.ps1), seit
-# 6.1 auch $sperrNamen und $sperrZusatz (Sperren, die zusaetzlich nach dem Werkzeugaufruf und beim Sessionstart laufen).
+# 6.1 auch $sperrNamen und $sperrZusatz (Sperren, die zusaetzlich nach dem Werkzeugaufruf, beim Sessionstart und seit
+# 6.2 am Ende jeder Antwort laufen).
 
 # Ersatzobjekte (git replace) aendern nie, was aus einem Tag gelesen wird (seit der vierten Pruefung von 6.0).
 $env:GIT_NO_REPLACE_OBJECTS = '1'
@@ -144,6 +145,8 @@ $pflicht = @(
     @{ ereignis = 'PreToolUse'; name = 'guard-extern'; rest = ''; timeout = 0; matcher = $matcherJe['guard-extern'] }
     # Seit 6.1 die Finanz-Sperre, in drei Ereignissen; "onFailure" bekommt nur der PreToolUse-Eintrag.
     @{ ereignis = 'PreToolUse'; name = 'guard-finanzen'; rest = ''; timeout = 0; matcher = $matcherJe['guard-finanzen'] }
+    # Seit 6.2 der Fremd-Modus, in drei Ereignissen (PreToolUse, PostToolUse, Stop); "onFailure" nur vor dem Aufruf.
+    @{ ereignis = 'PreToolUse'; name = 'guard-fremdinhalt'; rest = ''; timeout = 0; matcher = $matcherJe['guard-fremdinhalt'] }
 )
 foreach ($z in $sperrZusatz) { $pflicht += @{ ereignis = $z.ereignis; name = $z.name; rest = ''; timeout = $z.timeout; matcher = $z.matcher } }
 function Ergaenze-Pflicht($json, [string]$wurzel, [switch]$MitOnFailure) {
@@ -464,16 +467,23 @@ function Richte-Profil-Ein {
     $ptAlt = @()
     if ($us.hooks.PSObject.Properties['PostToolUse']) { $ptAlt = @($us.hooks.PostToolUse) }
     $ptNeu = @($ptAlt | Where-Object { -not (@($_.hooks) | Where-Object { [string]$_.command -match $kopieRx -or (Test-VerwaisterEintrag ([string]$_.command)) }) })
+    # Seit 6.2 auch am Ende jeder Antwort (Stop, Meldepflicht des Fremd-Modus).
+    $stAlt = @()
+    if ($us.hooks.PSObject.Properties['Stop']) { $stAlt = @($us.hooks.Stop) }
+    $stNeu = @($stAlt | Where-Object { -not (@($_.hooks) | Where-Object { [string]$_.command -match $kopieRx -or (Test-VerwaisterEintrag ([string]$_.command)) }) })
     foreach ($z in $sperrZusatz) {
         $e = [pscustomobject]@{ type = 'command'; timeout = $z.timeout; command = ($exe + ' "' + $verteiler + '" -Repo "' + (Normalize-AbsolutePath $repo) + '" -Skript ' + $z.name) }
         if ($z.ereignis -eq 'PostToolUse') { $ptNeu += [pscustomobject]@{ matcher = $z.matcher; hooks = @($e) } }
         elseif ($z.ereignis -eq 'SessionStart') { $ssNeu += [pscustomobject]@{ hooks = @($e) } }
+        elseif ($z.ereignis -eq 'Stop') { $stNeu += [pscustomobject]@{ hooks = @($e) } }
     }
     $ssVorherJson = ConvertTo-Json @($ssAlt) -Depth 10 -Compress
     $ssNachherJson = ConvertTo-Json @($ssNeu) -Depth 10 -Compress
     $ptVorherJson = ConvertTo-Json @($ptAlt) -Depth 10 -Compress
     $ptNachherJson = ConvertTo-Json @($ptNeu) -Depth 10 -Compress
-    $einstellungNeu = ($vorherJson -ne $nachherJson) -or ($denyNeu.Count -ne $denyAlt.Count) -or ($ssVorherJson -ne $ssNachherJson) -or ($ptVorherJson -ne $ptNachherJson)
+    $stVorherJson = ConvertTo-Json @($stAlt) -Depth 10 -Compress
+    $stNachherJson = ConvertTo-Json @($stNeu) -Depth 10 -Compress
+    $einstellungNeu = ($vorherJson -ne $nachherJson) -or ($denyNeu.Count -ne $denyAlt.Count) -or ($ssVorherJson -ne $ssNachherJson) -or ($ptVorherJson -ne $ptNachherJson) -or ($stVorherJson -ne $stNachherJson)
     if ($einstellungNeu) { $neu += $prof.settings }
     if ($neu.Count -eq 0) { "Alle Projekte: Sperren aus Version $version eingerichtet, nichts zu tun ($($prof.kopie))."; return $false }
     if ($Pruefen) { "Alle Projekte: fehlt noch:"; $neu | ForEach-Object { "  $_" }; return $true }
@@ -485,6 +495,8 @@ function Richte-Profil-Ein {
     else { $us.hooks | Add-Member -NotePropertyName SessionStart -NotePropertyValue $ssNeu }
     if ($us.hooks.PSObject.Properties['PostToolUse']) { $us.hooks.PostToolUse = $ptNeu }
     elseif ($ptNeu.Count -gt 0) { $us.hooks | Add-Member -NotePropertyName PostToolUse -NotePropertyValue $ptNeu }
+    if ($us.hooks.PSObject.Properties['Stop']) { $us.hooks.Stop = $stNeu }
+    elseif ($stNeu.Count -gt 0) { $us.hooks | Add-Member -NotePropertyName Stop -NotePropertyValue $stNeu }
     Schreibe-Json $us $prof.settings
     [System.IO.File]::WriteAllText((Join-Path $prof.kopie 'version.txt'), $version)
     "Alle Projekte: Sperren aus Version $version eingerichtet ($($prof.kopie), $($prof.settings)):"

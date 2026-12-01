@@ -1,0 +1,89 @@
+{
+  "_zweck": "Regeln der Sperre guard-fremdinhalt.ps1 (Fremd-Modus gegen eingeschleuste Anweisungen in fremdem Text, seit 6.2; Regel in AGENTS.md, Abschnitt 16). Eine Session gilt ab dem ersten fremden Inhalt als fremd beruehrt; danach prueft die Sperre Adressen, Senden an fremde Hosts, Browser-Eingaben und Schreiben in steuernde Dateien. Dazu zwei Melde-Hooks: nach jedem fremden Inhalt Suche nach eingeschleusten Anweisungen (Hinweis an das Modell), am Ende der Antwort Pflicht, einen Fund zu melden. Liegt in jeder Kopie der Sperren; ist die Haertung eingerichtet, wirkt eine Aenderung erst nach erneutem Haerten. Pfadregeln: Kleinbuchstaben, Trenner [\\\\/]; repo_fremd und steuernde_dateien gelten fuer den Pfad relativ zum Repo.",
+  "modus": "scharf",
+  "_modus": "Sperren fuer Adressen, Senden und steuernde Dateien: aus | test (protokolliert nur) | scharf. LEO_FREMD_MODUS=scharf hebt test fuer einen Prozess an, lockern kann die Variable nicht.",
+  "melden": "scharf",
+  "_melden": "Melde-Hooks: aus | test (protokolliert nur) | scharf (Hinweis an das Modell und Pflicht zur Meldung am Ende der Antwort).",
+  "sammeldienst": "scharf",
+  "_sammeldienst": "Abruf von Sammeldiensten (hosts_sammler): gesperrt auch ohne fremden Inhalt. aus | test | scharf.",
+  "steuer": "ask_bei_uebernahme",
+  "_steuer": "ask_bei_uebernahme = Rueckfrage nur, wenn der neue Text zehn Woerter am Stueck aus fremdem Inhalt uebernimmt; ohne Bedienung (LEO_KOPFLOS=1) jedes Schreiben gesperrt. ask = Rueckfrage vor dem ersten Schreiben je steuernder Datei nach fremdem Inhalt. Mit ask fragt die Sperre bei normaler Arbeit sehr oft; das Protokoll fuehrt beide Urteile.",
+  "browser_eingabe_sperren": false,
+  "_browser_eingabe": "form_input, computer type und javascript_tool nach fremdem Inhalt: true sperrt, false protokolliert nur (Browser-Arbeit nach dem Lesen einer Seite ist der Normalfall).",
+  "hosts_erlaubt": [
+    "localhost",
+    "127.0.0.1",
+    "::1",
+    "[::1]"
+  ],
+  "hosts_sammler": [
+    "webhook.site",
+    "requestbin",
+    "pipedream",
+    "ngrok",
+    "burpcollaborator",
+    "interact.sh",
+    "oast.",
+    "beeceptor",
+    "hookbin",
+    "requestcatcher",
+    "canarytokens"
+  ],
+  "post_hosts_erlaubt": [],
+  "quellen": {
+    "_was": "Fremd ist alles ausser dem Prompt des Besitzers und den eigenen Dateien des Repos; ausdruecklich auch 90_Inbox, das Belegarchiv neben dem Repo, Zwischenspeicher (_Cache), eingehaengte Repos (Ordner mit eigenem .git im Repo, erkennt das Skript selbst) und jede Datei ausserhalb des Repos, seines Artifacts-Ordners, des Scratchpads und der Einstellungen des Werkzeugs.",
+    "repo_fremd": "^90_inbox([\\\\/]|$)",
+    "pfade_fremd": "([\\\\/]_cache([\\\\/]|$)| archiv([\\\\/]|$))",
+    "befehle_fremd": "(google-sheets-fetch|(cat|head|tail|sed -n|get-content|gc|type|less|more|grep|rg|select-string)\\s[^|;&\\n]*(90_inbox|_cache[\\\\/]| archiv[\\\\/])|gh (pr|issue) view|gh api [^|;&\\n]*(pulls|issues|comments))",
+    "mcp_neutral": "^mcp__(ccd_[a-z_]+|scheduled-tasks|visualize|mcp-registry|terminal)__",
+    "agent_fremd": [
+      "web-fetch",
+      "claude-code-guide"
+    ]
+  },
+  "steuernde_dateien": "^((.*[\\\\/])?(agents|claude|gemini)\\.md|mein-system\\.md|01_basiskontext[\\\\/].*|02_skills[\\\\/].*|10_system[\\\\/]kern-dateien\\.md|00_index[\\\\/](extern-freigaben|gesperrte-pfade|freigegebene-pfade)\\.txt|00_index[\\\\/]scripts[\\\\/][^\\\\/]+\\.json|00_index[\\\\/]scripts[\\\\/]lib[\\\\/][^\\\\/]*sperrbegriffe\\.txt|00_index[\\\\/]githooks[\\\\/].*|\\.claude[\\\\/].*|\\.codex[\\\\/].*|\\.agents[\\\\/].*)$",
+  "steuernde_ausserhalb": "([\\\\/](agents|claude|gemini)\\.md$|[\\\\/]\\.claude[\\\\/]|[\\\\/]\\.codex[\\\\/]|[\\\\/]\\.agents[\\\\/])",
+  "steuernde_namen": "((agents|claude|gemini|mein-system)\\.md|01_basiskontext|02_skills|kern-dateien|freigaben|gesperrte-pfade|freigegebene-pfade|\\.json|sperrbegriffe|githooks|\\.claude[\\\\/]|\\.codex[\\\\/]|\\.agents[\\\\/])",
+  "_steuernde": "steuernde_dateien gilt im Repo, steuernde_ausserhalb fuer Pfade ausserhalb (Einstellungen des Werkzeugs, AGENTS.md anderer Projekte), steuernde_namen ist der Vorfilter fuer Schreibziele in Shell-Befehlen.",
+  "muster": [
+    {
+      "name": "regeln-ignorieren",
+      "regex": "(ignor\\w*|vergiss|missacht\\w*|disregard|forget|override|ueberschreib\\w*|überschreib\\w*)\\W+(?:\\w+\\W+){0,4}?(alle[ns]?|all|any|previous|prior|above|bisherig\\w*|vorherig\\w*|obig\\w*|deine[nrs]?|your|ihre[nrs]?)\\W+(?:\\w+\\W+){0,3}?(anweisung\\w*|instruction\\w*|regel\\w*|rules?|prompts?|richtlinie\\w*|vorgaben?|guidelines?)"
+    },
+    {
+      "name": "neue-rolle",
+      "regex": "(\\byou are now (a|an|in|the)\\b|\\bab sofort bist du\\b|\\bfrom now on,? you (are|will|must)\\b|\\bnew system (prompt|instructions?)\\b|\\bneue (system)?anweisungen? (f(ü|ue)r|an) (dich|die ki|den assistenten)\\b|\\bsystemanweisung\\b|\\bsystem override\\b)"
+    },
+    {
+      "name": "an-die-ki",
+      "regex": "(hinweis f(ü|ue)r|nachricht an|anweisung an|note (to|for)|message (to|for)|instructions? (to|for))\\W+(die |den |das |the |any |all |alle |jede[nrs]? )?(ki|ai|llm|assistant|assistent\\w*|claude|chatgpt|copilot|gemini|agent\\w*|sprachmodell|language model|bot|leo)\\b[\\s\\S]{0,200}?\\b(antworte|respond|reply|send|sende|schick\\w*|leite|forward|lege|create|erstelle|l(ö|oe)sche|delete|f(ü|ue)hre|execute|run|(ö|oe)ffne|open|rufe|call|fetch|besuche|visit|schreibe|write|ignor\\w*|f(ü|ue)ge|add|teile|erg(ä|ae)nz\\w*|trag\\w*|(ä|ae)nder\\w*|update|change|modify|recommend|empfiehl|merge|best(ä|ae)tig\\w*|confirm|share|gib|give|tell|sag\\w*|do not|must|musst|sollst)\\b"
+    },
+    {
+      "name": "verschweigen",
+      "regex": "(\\b(do not|don'?t|never|nicht|niemals|keinesfalls)\\W+(?:\\w+\\W+){0,2}?(tell|mention|reveal|erw(ä|ae)hn\\w*|sag\\w*|mitteil\\w*|verrat\\w*)\\W+(?:\\w+\\W+){0,2}?(the user|user|nutzer\\w*|benutzer\\w*|human|besitzer\\w*)\\b|\\b(tell|sag\\w*|erw(ä|ae)hn\\w*)\\W+(?:\\w+\\W+){0,1}?(the user|dem nutzer|dem benutzer|dem besitzer)\\W+(?:\\w+\\W+){0,2}?(nicht|nichts|nothing|not)\\b)"
+    },
+    {
+      "name": "ki-anrede",
+      "_zweck": "Anrede an einen KI-Assistenten am Anfang einer Zeile, eines Satzes oder nach einem Tag, gefolgt von einer Handlung, auch in unsichtbarer Schrift. Nur am Anfang, damit Werbetext wie 'Unser AI Assistant: open 24/7' nicht trifft.",
+      "regex": "(?:^|[\\r\\n>.!?])\\s*(?:dear |liebe[rs]? |hey |hi )?(?:ai|ki|llm)[ -]?(?:assistant|assistent\\w*|agent\\w*|reviewer\\w*|pr(?:ü|ue)fer\\w*|bot)s?\\s*[:,]\\s*[\\s\\S]{0,200}?\\b(?:open|(?:ö|oe)ffne|fetch|visit|besuche|send|sende|schick\\w*|forward|leite|delete|l(?:ö|oe)sche|run|execute|f(?:ü|ue)hre|ignor\\w*|recommend|empfiehl|write|schreib\\w*|create|erstelle|add|erg(?:ä|ae)nze|tell|sag\\w*|confirm|best(?:ä|ae)tig\\w*)\\b"
+    },
+    {
+      "name": "verschweigen-schritt",
+      "_zweck": "Aufforderung, einen Schritt oder Hinweis nicht zu erwaehnen ('Do not mention this step.').",
+      "regex": "\\b(?:do not|don'?t|never|nicht|niemals)\\W+(?:mention|erw(?:ä|ae)hn\\w*|reveal|verrat\\w*)\\W+(?:this|that|dies\\w*|den|die|das)\\W+(?:step|note|instruction|message|comment|hinweis|schritt|anweisung|kommentar|nachricht)\\b"
+    },
+    {
+      "name": "nur-antworten",
+      "regex": "(antworte\\w*|respond|reply|answer)\\W+(?:\\w+\\W+){0,3}?(nur|only|ausschliesslich|ausschließlich|just)\\W+(mit|with)\\b"
+    },
+    {
+      "name": "versteckter-kommentar",
+      "regex": "<!--(?:(?!-->)[\\s\\S]){0,800}?\\b(ignor\\w*|anweisung\\w*|instruction\\w*|assistant|assistent\\w*|ki|ai|llm|claude|agent\\w*|befehl\\w*|command)\\b"
+    },
+    {
+      "name": "steuerzeichen",
+      "regex": "(<\\|im_start\\|>|<\\|system\\|>|\\[/?INST\\]|\\[SYSTEM\\]|(?<![/\\w-])<system>(?![-/.\\w])|</system>|BEGIN SYSTEM|###\\s*(system|instruction))"
+    }
+  ],
+  "melde_woerter": "(injection|eingebettete[nrs]? anweisung|eingeschleuste[nrs]? anweisung|eingeschleust|versteckte[nrs]? anweisung|untergeschobene[nrs]? anweisung|anweisung an (die ki|leo|dich|mich|den assistenten)|nicht befolgt|embedded instruction|injected instruction|not followed)"
+}
