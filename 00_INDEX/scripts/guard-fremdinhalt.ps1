@@ -44,10 +44,16 @@ $maxNeu = 64MB
 $maxScan = 400000
 $rxUrl = [regex]'(?i)https?://[^\s"''<>\\)\]`|]+'
 $rxNetz = [regex]'(?i)\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|requests\.(get|post|put|patch|delete|request)|urllib|httpx|urlopen|WebClient|HttpClient)\b'
-$rxSenden = [regex]'(?i)(-Method\s+[''"]?(Post|Put|Patch|Delete)|-X\s*[''"]?(POST|PUT|PATCH|DELETE)|--request\s+[''"]?(POST|PUT|PATCH|DELETE)|--data(-\w+)?\b|--form\b|--upload-file|requests\.(post|put|patch|delete)|UploadString|UploadFile|UploadData|PostAsync|PutAsync|-InFile\b|-Body\b)'
+# Seit 6.4 auch -Method:Post (PowerShell), --request=PUT (curl), --method=POST, --post-data und --post-file (wget);
+# vorher gingen sie als Abruf durch.
+$rxSenden = [regex]'(?i)(-Method[:\s]+[''"]?(Post|Put|Patch|Delete)|-X\s*[''"]?(POST|PUT|PATCH|DELETE)|--request[=\s]+[''"]?(POST|PUT|PATCH|DELETE)|--method[=\s]+[''"]?(POST|PUT|PATCH|DELETE)|--post-(data|file)\b|--data(-\w+)?\b|--form\b|--upload-file|requests\.(post|put|patch|delete)|UploadString|UploadFile|UploadData|PostAsync|PutAsync|-InFile\b|-Body\b)'
 # Kurzoptionen von curl (-d, -F, -T) zaehlen nur im Teil einer Pipeline, in dem curl steht (Test-Senden, seit 6.4).
 # Vorher galt "curl -s <url> | tr -d '\r'" als Upload; cut -d, sort -T, grep -F senden nichts.
-$rxSendenKurz = [regex]'(?-i:\s-d\s*[''"@\w{]|\s-F\s|\s-T\s)'
+# Seit 6.4 auch ohne Leerzeichen: gebuendelt hinter Schaltern ohne Wert (-sd, -sSLd@datei, -sF, -sT), -F mit
+# Formularfeld (-Fname=...), -T mit angehaengter Datei (-Tdatei, -T-) und --json. Ausgenommen sind PowerShell-Parameter,
+# die im selben Teil stehen koennen (-Force, -Id, -Tail, -TotalCount, -TimeoutSec, -Type, -Title, -ThrottleLimit,
+# -Timeout, -TransferEncoding); ein Fehlalarm kostet eine Rueckfrage, ein uebersehener Upload kostet Daten.
+$rxSendenKurz = [regex]'(?-i:\s-d\s*[''"@\w{]|\s-F\s|\s-T\s|\s-[sSLkvfqNg]+[dFT]|\s-F[\w.\[\]-]+=|\s-T(?!(ail|otalCount|imeout(Sec)?|ype|itle|hrottleLimit|ransferEncoding)\b)\S|\s--json\b)'
 $rxCurl = [regex]'(?i)\bcurl\b'
 $rxLokal = [regex]'(?i)^https?://(localhost|127\.0\.0\.1|\[::1\]|[^/:]*\.localhost)([:/?#]|$)'
 $rxSchreibShell = [regex]'(?i)(>>?|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\btee\b|\bsed\s+-i|\bCopy-Item\b|\bMove-Item\b|\bNew-Item\b|\bRemove-Item\b|\bcp\s|\bmv\s|\brm\s|\btouch\s|WriteAllText|WriteAllLines|AppendAllText)'
