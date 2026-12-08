@@ -44,10 +44,75 @@ $maxNeu = 64MB
 $maxScan = 400000
 $rxUrl = [regex]'(?i)https?://[^\s"''<>\\)\]`|]+'
 $rxNetz = [regex]'(?i)\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|requests\.(get|post|put|patch|delete|request)|urllib|httpx|urlopen|WebClient|HttpClient)\b'
-$rxSenden = [regex]'(?i)(-Method\s+[''"]?(Post|Put|Patch|Delete)|-X\s*[''"]?(POST|PUT|PATCH|DELETE)|--request\s+[''"]?(POST|PUT|PATCH|DELETE)|--data(-\w+)?\b|--form\b|--upload-file|(?-i:\s-d\s*[''"@\w{]|\s-F\s|\s-T\s)|requests\.(post|put|patch|delete)|UploadString|UploadFile|UploadData|PostAsync|PutAsync|-InFile\b|-Body\b)'
+$rxSenden = [regex]'(?i)(-Method\s+[''"]?(Post|Put|Patch|Delete)|-X\s*[''"]?(POST|PUT|PATCH|DELETE)|--request\s+[''"]?(POST|PUT|PATCH|DELETE)|--data(-\w+)?\b|--form\b|--upload-file|requests\.(post|put|patch|delete)|UploadString|UploadFile|UploadData|PostAsync|PutAsync|-InFile\b|-Body\b)'
+# Kurzoptionen von curl (-d, -F, -T) zaehlen nur im Teil einer Pipeline, in dem curl steht (Test-Senden, seit 6.4).
+# Vorher galt "curl -s <url> | tr -d '\r'" als Upload; cut -d, sort -T, grep -F senden nichts.
+$rxSendenKurz = [regex]'(?-i:\s-d\s*[''"@\w{]|\s-F\s|\s-T\s)'
+$rxCurl = [regex]'(?i)\bcurl\b'
 $rxLokal = [regex]'(?i)^https?://(localhost|127\.0\.0\.1|\[::1\]|[^/:]*\.localhost)([:/?#]|$)'
 $rxSchreibShell = [regex]'(?i)(>>?|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\btee\b|\bsed\s+-i|\bCopy-Item\b|\bMove-Item\b|\bNew-Item\b|\bRemove-Item\b|\bcp\s|\bmv\s|\brm\s|\btouch\s|WriteAllText|WriteAllLines|AppendAllText)'
 $rxWort = [regex]'[\p{L}\p{N}]+'
+
+# Zerlegt einen Shell-Befehl an Pipe-Zeichen ausserhalb von Anfuehrungszeichen und Klammern. Zerlegt werden nur
+# einfache Befehle: Bei allem, was sich ohne vollen Shell-Parser nicht sicher lesen laesst (offene Anfuehrungszeichen
+# oder Klammern, Befehlsersetzung in Anfuehrungszeichen, Backticks in Bash, Kommentare, Heredocs, Here-Strings,
+# $'...', typografische Anfuehrungszeichen in PowerShell), kommt $null zurueck, und der ganze Befehl zaehlt wie
+# bisher. Zeilenumbruch und ; trennen bewusst nicht: Eine Zeilenfortsetzung bleibt so ein Teil, ebenso ein ; in
+# python -c "...". Lieber ein Fehlalarm als ein uebersehener Upload. $ps: Regeln von PowerShell statt Bash.
+function Get-Pipeteile([string]$c, [bool]$ps) {
+    $teile = New-Object System.Collections.Generic.List[string]
+    $sb = New-Object System.Text.StringBuilder
+    $sq = [char]39; $dq = [char]34; $bt = [char]96
+    if ($ps) { $esc = $bt } else { $esc = [char]92 }
+    $q = [char]0; $tief = 0; $n = $c.Length; $i = 0
+    while ($i -lt $n) {
+        $ch = $c[$i]
+        if ($i + 1 -lt $n) { $nx = $c[$i + 1] } else { $nx = [char]0 }
+        if ($ps -and [int]$ch -ge 0x2018 -and [int]$ch -le 0x201E) { return $null }
+        if ($q -eq $sq) {
+            if ($ch -eq $sq) { $q = [char]0 }
+            [void]$sb.Append($ch); $i++; continue
+        }
+        if ($ch -eq $esc) {
+            if ($i + 1 -ge $n) { return $null }
+            [void]$sb.Append($ch); [void]$sb.Append($nx); $i += 2; continue
+        }
+        if ($q -eq $dq) {
+            if ($ch -eq $dq) { $q = [char]0 }
+            elseif ($ch -eq [char]36 -and ($nx -eq [char]40 -or $nx -eq [char]123)) { return $null }
+            elseif ((-not $ps) -and $ch -eq $bt) { return $null }
+            [void]$sb.Append($ch); $i++; continue
+        }
+        if ($ch -eq $sq) {
+            if ((-not $ps) -and $i -gt 0 -and $c[$i - 1] -eq [char]36) { return $null }
+            $q = $sq
+        }
+        elseif ($ch -eq $dq) { $q = $dq }
+        elseif ((-not $ps) -and $ch -eq $bt) { return $null }
+        elseif ($ch -eq [char]35 -and ($i -eq 0 -or [char]::IsWhiteSpace($c[$i - 1]) -or '|;&(<'.IndexOf($c[$i - 1]) -ge 0)) { return $null }
+        elseif ((-not $ps) -and $ch -eq [char]60 -and $nx -eq [char]60) { return $null }
+        elseif ($ps -and $ch -eq [char]64 -and ($nx -eq $dq -or $nx -eq $sq)) { return $null }
+        elseif ('({['.IndexOf($ch) -ge 0) { $tief++ }
+        elseif (')}]'.IndexOf($ch) -ge 0) { $tief--; if ($tief -lt 0) { return $null } }
+        elseif ($ch -eq [char]124 -and $tief -eq 0) { $teile.Add($sb.ToString()); [void]$sb.Clear(); $i++; continue }
+        [void]$sb.Append($ch); $i++
+    }
+    if ($q -ne [char]0 -or $tief -ne 0) { return $null }
+    $teile.Add($sb.ToString())
+    return , $teile
+}
+
+# Sendet der Shell-Befehl Daten? Netzwerkwerkzeug plus Sendemuster; die Kurzoptionen von curl nur im eigenen
+# Pipeline-Teil (siehe $rxSendenKurz).
+function Test-Senden([string]$c, [string]$name) {
+    if (-not $rxNetz.IsMatch($c)) { return $false }
+    if ($rxSenden.IsMatch($c)) { return $true }
+    if (-not $rxSendenKurz.IsMatch($c)) { return $false }
+    $teile = Get-Pipeteile $c ($name -eq 'PowerShell')
+    if ($null -eq $teile) { return $true }
+    foreach ($t in $teile) { if ($rxCurl.IsMatch($t) -and $rxSendenKurz.IsMatch($t)) { return $true } }
+    return $false
+}
 
 function Get-Norm([string]$p) {
     if (-not $p) { return '' }
@@ -88,7 +153,13 @@ function Get-Konfig {
     $eigen = @($k.repo, ($k.repo + ' artifacts'), (Get-Norm (Join-Path ([IO.Path]::GetTempPath()) 'claude')),
                (Get-Norm (Join-Path ([Environment]::GetFolderPath('UserProfile')) '.claude')),
                (Get-Norm (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))))
-    if (-not $istWin) { $eigen += @('/tmp/claude', '/private/tmp/claude') }
+    if (-not $istWin) {
+        $eigen += @('/tmp/claude', '/private/tmp/claude')
+        # Auf macOS und Linux gibt Claude Code den Scratchpad als /tmp/claude-<uid> vor (seit 6.4, Issue #16).
+        $uid = ''
+        try { $uid = [string](& id -u 2>$null | Select-Object -First 1) } catch { $uid = '' }
+        if ($uid -match '^\d+$') { $eigen += @("/tmp/claude-$uid", "/private/tmp/claude-$uid") }
+    }
     $k.eigen = @($eigen | Where-Object { $_ })
     return $k
 }
@@ -328,7 +399,7 @@ function Get-Urteile([string]$name, $inp, $s, $k, [bool]$kopflos, [string]$cwd) 
     # 2. Senden an fremde Hosts aus der Shell
     if ($name -in @('Bash', 'PowerShell')) {
         $c = [string]$inp.command
-        if ($rxNetz.IsMatch($c) -and $rxSenden.IsMatch($c)) {
+        if (Test-Senden $c $name) {
             foreach ($m in $rxUrl.Matches($c)) {
                 $u = Get-UrlNorm $m.Value
                 if ($rxLokal.IsMatch($u)) { continue }

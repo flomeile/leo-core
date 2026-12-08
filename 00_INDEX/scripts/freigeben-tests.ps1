@@ -130,6 +130,62 @@ $p.WaitForExit()
 Pruef "22 Uebersicht ohne Pfad"                $p.ExitCode "0"
 Pruef "23 Uebersicht nennt die Standardsperre" ($ausgabe -match 'Standardsperre') "True"
 
+# Seit 6.4 (Issue #16): Eintraege eines Rechners mit anderem Betriebssystem. Ursache des Befunds: Ein solcher Pfad
+# galt als relativ (Normalize-AbsolutePath gibt nichts) und wurde an den aktuellen Ordner gehaengt.
+$fremdWin = if ($isWindowsHost) { '/Users/anna/Verein' } else { 'C:\Verein' }
+Pruef "24 Fremder Pfad ist hier nicht absolut"   ([string](Normalize-AbsolutePath $fremdWin)) ""
+Pruef "25 Mac-Pfad unter Windows ist fremd"      (Test-FremdePlattform '/Users/anna/Verein' $true) "True"
+Pruef "26 Git-Bash /c/... ist nicht fremd"       (Test-FremdePlattform '/c/Projekte' $true) "False"
+Pruef "27 Git-Bash /tmp ist nicht fremd"         (Test-FremdePlattform '/tmp/x' $true) "False"
+Pruef "28 //server/share ist nicht fremd"        (Test-FremdePlattform '//server/share' $true) "False"
+Pruef "29 C:\ unter Windows ist nicht fremd"     (Test-FremdePlattform 'C:\Verein' $true) "False"
+Pruef "30 C:\ auf dem Mac ist fremd"             (Test-FremdePlattform 'C:\Verein' $false) "True"
+Pruef "31 S:/ mit Schraegstrich auf dem Mac"     (Test-FremdePlattform 'S:/Ordner/Unter' $false) "True"
+Pruef "32 UNC auf dem Mac ist fremd"             (Test-FremdePlattform '\\server\share' $false) "True"
+Pruef "33 /Users auf dem Mac ist nicht fremd"    (Test-FremdePlattform '/Users/anna/Verein' $false) "False"
+$liste2 = Join-Path $tempPath ("freigeben-tests-fremd-$id.txt")
+[System.IO.File]::WriteAllLines($liste2, [string[]]@('# Kopf', ('lesen: ' + $fremdWin), ('lesen-und-schreiben: ' + (Normalize-AbsolutePath $frei))), $utf8)
+Pruef "34 Fremder Eintrag wird gefunden"         (@(Get-FremdeEintraege $liste2) -join '|') $fremdWin
+Pruef "35 Eigene Liste liest nur den eigenen"    (@(Read-PfadListe $liste2) -join '|') (Normalize-AbsolutePath $frei)
+$psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'freigeben.ps1')`""
+$psi.EnvironmentVariables['LEO_GUARD_FREIGABE_KONFIG'] = $liste2
+$p = [System.Diagnostics.Process]::Start($psi)
+$p.StandardInput.Close()
+$ausgabe = $p.StandardOutput.ReadToEnd() + $p.StandardError.ReadToEnd()
+$p.WaitForExit()
+Pruef "36 Uebersicht zeigt den fremden Eintrag"  ($ausgabe.Contains($fremdWin) -and $ausgabe -match 'anderem Betriebssystem') "True"
+$vorher2 = [System.IO.File]::ReadAllText($liste2)
+$psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'freigeben.ps1')`" `"$fremdWin`" -Entziehen"
+$p = [System.Diagnostics.Process]::Start($psi)
+$p.StandardInput.WriteLine('j')
+$p.StandardInput.Close()
+$null = $p.StandardOutput.ReadToEnd() + $p.StandardError.ReadToEnd()
+$p.WaitForExit()
+Pruef "37 -Entziehen fremd, umgeleitet, sperrt"  $p.ExitCode "2"
+Pruef "38 Liste dabei unveraendert"              ([System.IO.File]::ReadAllText($liste2) -eq $vorher2) "True"
+Pruef "39 Woertlich entfernt, mit / am Ende"     (Remove-FremderEintrag $liste2 ($fremdWin + '/')) "1"
+Pruef "40 Eigener Eintrag bleibt"                (@(Read-PfadListe $liste2) -join '|') (Normalize-AbsolutePath $frei)
+Pruef "41 Kopf bleibt"                           (@(Get-Content -LiteralPath $liste2 -Encoding UTF8)[0]) "# Kopf"
+[System.IO.File]::WriteAllLines($liste2, [string[]]@('lesen: C:\Ordner', 'lesen-und-schreiben: S:\Ordner\Unter', 'lesen: /Users/anna/x'), $utf8)
+Pruef "42 Mac-Sicht: c:/ordner trifft C:\Ordner" (Remove-FremderEintrag $liste2 'c:/ordner' $false) "1"
+Pruef "43 Mac-Sicht: Rest bleibt"                (@(Get-Content -LiteralPath $liste2 -Encoding UTF8) -join '|') 'lesen-und-schreiben: S:\Ordner\Unter|lesen: /Users/anna/x'
+Pruef "44 Mac-Sicht: Unterordner trifft nicht"   (Remove-FremderEintrag $liste2 'S:\Ordner' $false) "0"
+Pruef "45 Windows-Sicht: POSIX gross/klein"      (Remove-FremderEintrag $liste2 '/users/anna/x' $true) "0"
+$psi.EnvironmentVariables['LEO_GUARD_FREIGABE_KONFIG'] = $liste
+Remove-Item -LiteralPath $liste2 -ErrorAction SilentlyContinue
+
+# Scratchpad je Plattform (seit 6.4, Issue #16): Claude Code gibt ihn auf macOS als /private/tmp/claude-<uid> vor.
+Pruef "46 Scratchpad macOS mit uid"              ((Get-ScratchRoh $false '/var/folders/ab/T/' '' '501') -join '|') '/var/folders/ab/T/claude|/tmp/claude-501|/private/tmp/claude-501'
+Pruef "47 Scratchpad POSIX ohne uid"             ((Get-ScratchRoh $false '/tmp' '' '') -join '|') '/tmp/claude'
+Pruef "48 Scratchpad POSIX, uid keine Zahl"      ((Get-ScratchRoh $false '/tmp' '' 'x;rm') -join '|') '/tmp/claude'
+Pruef "49 Scratchpad Windows"                    ((Get-ScratchRoh $true 'C:\Users\anna\AppData\Local\Temp' 'C:\Users\anna\AppData\Local' '') -join '|') 'C:\Users\anna\AppData\Local\Temp\claude|C:\Users\anna\AppData\Local\Temp\claude'
+if ($isWindowsHost) {
+    $altScratch = @(Normalize-AbsolutePath (Join-Path $tempPath 'claude'))
+    if ($env:LOCALAPPDATA) { $altScratch += Normalize-AbsolutePath (Join-Path (Join-Path $env:LOCALAPPDATA 'Temp') 'claude') }
+    Pruef "50 Windows: Zonen wie vor 6.4"        ((Get-Arbeitsbereich $repo).scratch -join '|') ($altScratch -join '|')
+    Pruef "51 Windows: keine uid"                (Get-EigeneUid) ""
+}
+
 Remove-Item -LiteralPath $liste, $sperre -ErrorAction SilentlyContinue
 ""
 if ($fehler -eq 0) { "ALLE $anzahl FAELLE BESTANDEN"; exit 0 }

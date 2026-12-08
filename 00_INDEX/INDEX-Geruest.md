@@ -2,22 +2,22 @@
 titel: Index-Geruest (mechanisch erzeugt)
 zweck: Vollstaendige, deterministische Baumliste aller Markdown-Dateien im Repo
 type: index-geruest
-erzeugt: 2026-12-08 08:33
+erzeugt: 2026-12-08 13:04
 hinweis: Automatisch erzeugt. Nicht von Hand bearbeiten. Sicherheitsnetz und Delta-Quelle fuer die kuratierten Indizes.
 ---
 
 # Index-Geruest
 
-Mechanisch aus dem Dateisystem erzeugt am 2026-12-08 08:33. Volle Hierarchie, jede real existierende .md-Datei.
+Mechanisch aus dem Dateisystem erzeugt am 2026-12-08 13:04. Volle Hierarchie, jede real existierende .md-Datei.
 Format je Datei: Name | Basis-Beschreibung (erste Ueberschrift) | Groesse | geaendert.
 
-- AGENTS.md | AGENTS.md: Master-Anweisung für Leo | 128.5 KB | 2026-12-08
-- ANLEITUNG.md | Leo: Anleitung zum eigenen Second Brain | 129.7 KB | 2026-12-08
+- AGENTS.md | AGENTS.md: Master-Anweisung für Leo | 128.6 KB | 2026-12-08
+- ANLEITUNG.md | Leo: Anleitung zum eigenen Second Brain | 131.6 KB | 2026-12-08
 - CLAUDE.md | CLAUDE.md | 1.6 KB | 2026-08-27
 - GEMINI.md | GEMINI.md | 1.7 KB | 2026-08-26
 - MEIN-SYSTEM.md | Mein System | 7.7 KB | 2026-12-08
-- MITTEILUNGEN.md | Mitteilungen des Herausgebers | 1.4 KB | 2026-12-01
-- README.md | Leo: Dein Second Brain | 5.7 KB | 2026-12-08
+- MITTEILUNGEN.md | Mitteilungen des Herausgebers | 1.4 KB | 2026-12-08
+- README.md | Leo: Dein Second Brain | 5.8 KB | 2026-12-08
 - .codex\
 - 00_INDEX\
   - README.md | 00_INDEX | 1.1 KB | 2026-08-31
@@ -33,12 +33,12 @@ Format je Datei: Name | Basis-Beschreibung (erste Ueberschrift) | Groesse | geae
   - leo-faktencheck.md | Skill: Leo Faktencheck | 7.3 KB | 2026-09-07
   - leo-first-principles.md | Skill: Leo First Principles | 6.8 KB | 2026-09-07
   - leo-inbox-ingest.md | Skill: Leo Inbox-Ingest | 29.1 KB | 2026-10-19
-  - leo-mechanik-update.md | Skill: Mechanik aktualisieren | 43.6 KB | 2026-12-08
+  - leo-mechanik-update.md | Skill: Mechanik aktualisieren | 43.7 KB | 2026-12-08
   - leo-notiz.md | Skill: Leo Notiz | 6.6 KB | 2026-09-13
   - leo-repo-einhaengen.md | Skill: Leo Repo einhängen | 15.2 KB | 2026-11-26
   - leo-skill-ersteller.md | Skill: Leo Skill-Ersteller | 6.9 KB | 2026-09-07
   - leo-system-health-check.md | Skill: System Health Check | 16.2 KB | 2026-10-19
-  - leo-system-optimierung.md | Skill: Leo System-Optimierung | 18 KB | 2026-12-08
+  - leo-system-optimierung.md | Skill: Leo System-Optimierung | 18.1 KB | 2026-12-08
   - leo-themenordner-anlegen.md | Skill: Themenordner anlegen | 4.1 KB | 2026-09-07
   - leo-voice-check.md | Skill: Leo Voice-Check | 5 KB | 2026-09-07
   - leo-wrap-up.md | Skill: Leo Wrap-Up | 13.4 KB | 2026-09-07

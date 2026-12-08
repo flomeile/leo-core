@@ -159,6 +159,12 @@ try {
             $imIndex = $wurzel -and $voll.StartsWith($wurzel + $sep + '00_INDEX' + $sep, $ic)
             $scratch = Join-Path ([System.IO.Path]::GetTempPath().TrimEnd('\', '/')) 'claude'
             $imTemp = $voll.StartsWith($scratch + $sep, $ic)
+            # Auf macOS und Linux gibt Claude Code den Scratchpad als /tmp/claude-<uid> vor (seit 6.4, Issue #16).
+            if (-not $imTemp -and $sep -eq '/') {
+                $uid = ''
+                try { $uid = [string](& id -u 2>$null | Select-Object -First 1) } catch { $uid = '' }
+                if ($uid -match '^\d+$') { foreach ($s in @("/tmp/claude-$uid", "/private/tmp/claude-$uid")) { if ($voll.StartsWith($s + '/', $ic)) { $imTemp = $true } } }
+            }
             $wurzelDatei = $false
             foreach ($n in @('.gitignore', '.ignore', 'MEIN-SYSTEM.md')) { if ($wurzel -and $voll.Equals((Join-Path $wurzel $n), $ic)) { $wurzelDatei = $true } }
             if (-not $imIndex -and -not $imTemp -and -not $wurzelDatei) {

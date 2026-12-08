@@ -49,6 +49,26 @@ $EingehaengteOrdner = @(Get-EingehaengteOrdner $outer)
 Check 'Ausschluss: eingehaengter Ordner wird gefunden' (($EingehaengteOrdner.Count -eq 1) -and ($EingehaengteOrdner[0] -eq $inner))
 Check 'Ausschluss: Datei im eingehaengten Ordner ausgeschlossen, Datei ausserhalb nicht' ((Test-EingehaengtPfad (Join-Path $inner 'a.md')) -and -not (Test-EingehaengtPfad (Join-Path $outer 'start.md')))
 Check 'Ausschluss: Ordner mit gleichem Namensanfang wird nicht mit ausgeschlossen' (-not (Test-EingehaengtPfad ($inner + '-anders\a.md')))
+# Seit 6.4 (Issue #16): Trenner / wie auf macOS und Linux; dort griff kein Vergleich, gemessen hier mit POSIX-Pfaden als Text.
+Check 'Muster: Datei im eingehaengten Ordner (Windows)' (($inner + '\a.md') -match (Get-EingehaengtMuster))
+Check 'Muster: Nachbarordner mit gleichem Anfang nicht (Windows)' (-not (($inner + '-anders\a.md') -match (Get-EingehaengtMuster)))
+$ehSicher = $EingehaengteOrdner
+$EingehaengteOrdner = @('/Users/anna/Leo/20_Verein/wissen')
+Check 'POSIX: Datei im eingehaengten Ordner ausgeschlossen' (Test-EingehaengtPfad '/Users/anna/Leo/20_Verein/wissen/a.md')
+Check 'POSIX: Ordner mit gleichem Namensanfang nicht' (-not (Test-EingehaengtPfad '/Users/anna/Leo/20_Verein/wissen-anders/a.md'))
+Check 'POSIX: Muster trifft die Datei' ('/Users/anna/Leo/20_Verein/wissen/a.md' -match (Get-EingehaengtMuster))
+Check 'POSIX: Muster trifft den Nachbarordner nicht' (-not ('/Users/anna/Leo/20_Verein/wissen-anders/a.md' -match (Get-EingehaengtMuster)))
+$EingehaengteOrdner = $ehSicher
+Check 'relativ: POSIX' ((Get-RelativUnter '/Users/anna/Leo/20_Verein/wissen' '/Users/anna/Leo') -eq '20_Verein/wissen')
+Check 'relativ: Windows mit Trenner am Ende' ((Get-RelativUnter 'C:\Leo\20_Verein\wissen' 'C:\Leo\') -eq '20_Verein/wissen')
+Check 'relativ: gleicher Namensanfang ist nicht darunter' ($null -eq (Get-RelativUnter '/Users/anna/Leo-alt/x' '/Users/anna/Leo'))
+Check 'relativ: derselbe Ordner ist nicht darunter' ($null -eq (Get-RelativUnter '/Users/anna/Leo' '/Users/anna/Leo/'))
+New-Item -ItemType Directory -Force -Path (Join-Path $inner 'unter') | Out-Null
+[IO.File]::WriteAllText((Join-Path $inner 'unter\x.md'), "x`n")
+[IO.File]::WriteAllText((Join-Path $inner 'link2.md'), "[gut](unter/x.md) [tot](unter/fehlt.md)`n")
+$toteLinks = @(Get-EingehaengtToteLinks $inner)
+Check 'tote Links: Unterordner mit / wird aufgeloest' (($toteLinks.Count -eq 1) -and ($toteLinks[0] -match 'unter/fehlt\.md'))
+Remove-Item (Join-Path $inner 'link2.md'); Remove-Item -Recurse (Join-Path $inner 'unter')
 
 Write-Host "Hook, Keimdatei"
 $r = Versuch 'prozess.md' "# Ablauf`nDer Benutzer wird angelegt, die Gesamtlohnabrechnung ist kein Wortanfang.`n"

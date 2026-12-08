@@ -9,9 +9,10 @@
 
 function Get-EingehaengteOrdner {
     param([Parameter(Mandatory = $true)][string]$Repo)
-    $root = $Repo.TrimEnd('\')
+    # Trenner \ und / (seit 6.4, Issue #16): Unter macOS und Linux griff vorher keiner der Vergleiche in dieser Datei.
+    $root = $Repo.TrimEnd('\', '/')
     Get-ChildItem -LiteralPath $root -Directory -Recurse -Force -Filter '.git' -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -ne (Join-Path $root '.git') -and $_.FullName -notmatch '\\\.git\\' -and $_.FullName -notmatch '\\\.claude\\' } |
+        Where-Object { $_.FullName -ne (Join-Path $root '.git') -and $_.FullName -notmatch '[\\/]\.git[\\/]' -and $_.FullName -notmatch '[\\/]\.claude[\\/]' } |
         ForEach-Object { $_.Parent.FullName }
 }
 
@@ -19,9 +20,19 @@ function Get-EingehaengteOrdner {
 function Test-EingehaengtPfad {
     param([Parameter(Mandatory = $true)][string]$Pfad)
     foreach ($o in $EingehaengteOrdner) {
-        if ($Pfad.Equals($o, [StringComparison]::OrdinalIgnoreCase) -or $Pfad.StartsWith($o + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        if ($Pfad.Equals($o, [StringComparison]::OrdinalIgnoreCase) -or $Pfad.StartsWith($o + '\', [StringComparison]::OrdinalIgnoreCase) -or $Pfad.StartsWith($o + '/', [StringComparison]::OrdinalIgnoreCase)) { return $true }
     }
     return $false
+}
+
+# Relativer Pfad von $Pfad unter $Wurzel, mit / als Trenner, oder $null, wenn er nicht darunter liegt (seit 6.4:
+# eingehaengtes-repo-einrichten.ps1 verglich nur mit \, unter macOS galt deshalb jeder Ordner als ausserhalb).
+function Get-RelativUnter {
+    param([string]$Pfad, [string]$Wurzel)
+    $w = ([string]$Wurzel).TrimEnd('\', '/'); $p = ([string]$Pfad).TrimEnd('\', '/')
+    if (-not $w -or $p.Length -le $w.Length -or -not $p.StartsWith($w, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    if ('\/'.IndexOf($p[$w.Length]) -lt 0) { return $null }
+    return $p.Substring($w.Length + 1).Replace('\', '/')
 }
 
 # Kurzname des Originals (organisation/repo): upstream, sonst origin, sonst der Ordnername. Fuer die Markierung im Index.
@@ -52,7 +63,7 @@ function Get-EingehaengtRueckstand {
 function Get-EingehaengtToteLinks {
     param([Parameter(Mandatory = $true)][string]$Ordner)
     $tot = New-Object System.Collections.Generic.List[string]
-    $dateien = @(Get-ChildItem -LiteralPath $Ordner -Recurse -File -Filter '*.md' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\\.git\\' -and $_.FullName -notmatch '\\(templates?|vorlagen?)\\' })
+    $dateien = @(Get-ChildItem -LiteralPath $Ordner -Recurse -File -Filter '*.md' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' -and $_.FullName -notmatch '[\\/](templates?|vorlagen?)[\\/]' })
     foreach ($f in $dateien) {
         $text = [IO.File]::ReadAllText($f.FullName)
         foreach ($m in [regex]::Matches($text, '\]\(([^)\s]+)\)')) {
@@ -60,7 +71,8 @@ function Get-EingehaengtToteLinks {
             if ($ziel -match '^(https?:|mailto:|#|[a-z]+://)') { continue }
             $ziel = ($ziel -split '#')[0]
             if (-not $ziel) { continue }
-            $ziel = [uri]::UnescapeDataString($ziel).Replace('/', '\')
+            $ziel = [uri]::UnescapeDataString($ziel)
+            if ([IO.Path]::DirectorySeparatorChar -eq '\') { $ziel = $ziel.Replace('/', '\') }
             if (-not (Test-Path -LiteralPath (Join-Path $f.DirectoryName $ziel))) {
                 $tot.Add(($f.FullName.Substring($Ordner.Length + 1).Replace('\', '/')) + ' -> ' + $m.Groups[1].Value)
             }
@@ -71,7 +83,7 @@ function Get-EingehaengtToteLinks {
 
 # Regex fuer Skripte, die mit einem Ausschlussmuster auf FullName arbeiten (-notmatch); leer, wenn nichts eingehaengt ist.
 function Get-EingehaengtMuster {
-    $teile = @($EingehaengteOrdner | ForEach-Object { [regex]::Escape($_ + '\') })
+    $teile = @($EingehaengteOrdner | ForEach-Object { [regex]::Escape($_) + '[\\/]' })
     if ($teile.Count -eq 0) { return '' }
     return '(?:' + ($teile -join '|') + ')'
 }

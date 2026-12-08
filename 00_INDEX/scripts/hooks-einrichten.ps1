@@ -30,7 +30,9 @@
 #
 # FOLGE, DIE DER BESITZER KENNEN MUSS: Fehlt auf macOS oder Linux PowerShell 7, kann der Agent
 # nach diesem Skript gar kein Werkzeug mehr benutzen, bis PowerShell 7 installiert ist. Das ist
-# gewollt. Installation auf dem Mac: brew install --cask powershell
+# gewollt. Installation auf dem Mac: das Installationspaket (.pkg) von Microsoft, Suchbegriff "Install
+# PowerShell on macOS"; es legt /usr/local/bin/pwsh an. Den Cask "powershell" bei Homebrew gibt es nicht mehr, und
+# der pwsh der Homebrew-Formel liegt unter einem Pfad mit Versionsnummer und startete als Hook nicht (Issue #16).
 #
 # WAS ES ANFASST: in .claude\settings.json und .codex\hooks.json nur Hook-Eintraege, deren Befehl eines der
 # Kernskripte startet; fehlende Eintraege der Pflichtliste ($pflicht) schreibt es selbst (seit 5.3, Anlass:
@@ -85,7 +87,7 @@ if (-not $CodexDatei) { $CodexDatei = Join-Path (Join-Path $repo '.codex') 'hook
 if ($Plattform -eq 'posix' -and -not $Pwsh) {
     $Pwsh = Join-Path $PSHOME 'pwsh'
     if (-not (Test-Path -LiteralPath $Pwsh)) { $Pwsh = (Get-Command pwsh -ErrorAction SilentlyContinue).Source }
-    if (-not $Pwsh) { "PowerShell 7 (pwsh) nicht gefunden. Auf dem Mac installieren mit: brew install --cask powershell"; exit 2 }
+    if (-not $Pwsh) { "PowerShell 7 (pwsh) nicht gefunden. Auf dem Mac installieren mit dem Installationspaket (.pkg) von Microsoft, Suchbegriff `"Install PowerShell on macOS`"."; exit 2 }
 }
 
 $kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(.*)$'
@@ -567,9 +569,14 @@ if (-not $Pruefen) {
 # Claude Code kennt "onFailure" erst ab 2.1.295; aeltere Fassungen lassen einen Hook, der nicht
 # startet, weiter durch.
 if ($NurProfil) { if ($Pruefen -and $fehlt) { exit 1 }; exit 0 }
-$ErrorActionPreference = 'Continue'
-$v = (& claude --version 2>$null | Select-Object -First 1)
-$ErrorActionPreference = 'Stop'
+# Ohne die Kommandozeile claude (etwa nur die Desktop-App) endete das Skript hier mit einer roten Fehlermeldung, obwohl
+# alles eingerichtet war (Issue #16); deshalb vorher nachsehen, ob es sie gibt.
+$v = ''
+if (Get-Command claude -ErrorAction SilentlyContinue) {
+    $ErrorActionPreference = 'Continue'
+    $v = (& claude --version 2>$null | Select-Object -First 1)
+    $ErrorActionPreference = 'Stop'
+}
 if ($v -match '(\d+)\.(\d+)\.(\d+)') {
     $alt = ([int]$matches[1] -lt 2) -or ([int]$matches[1] -eq 2 -and ([int]$matches[2] -lt 1 -or ([int]$matches[2] -eq 1 -and [int]$matches[3] -lt 295)))
     if ($alt) { "Claude Code $($matches[0]) ist aelter als 2.1.295: Ein Hook, der nicht startet, sperrt dort noch nicht. Aktualisieren mit: claude update" }
