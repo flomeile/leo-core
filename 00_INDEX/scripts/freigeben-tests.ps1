@@ -179,8 +179,17 @@ Pruef "46 Scratchpad macOS mit uid"              ((Get-ScratchRoh $false '/var/f
 Pruef "47 Scratchpad POSIX ohne uid"             ((Get-ScratchRoh $false '/tmp' '' '') -join '|') '/tmp/claude'
 Pruef "48 Scratchpad POSIX, uid keine Zahl"      ((Get-ScratchRoh $false '/tmp' '' 'x;rm') -join '|') '/tmp/claude'
 Pruef "49 Scratchpad Windows"                    ((Get-ScratchRoh $true 'C:\Users\anna\AppData\Local\Temp' 'C:\Users\anna\AppData\Local' '') -join '|') 'C:\Users\anna\AppData\Local\Temp\claude|C:\Users\anna\AppData\Local\Temp\claude'
+# Enge der Zone, mit derselben Pruefung wie die Sperren (Test-PathWithin): nur der Ordner selbst, kein Nachbar mit
+# gleichem Anfang, kein Ausbruch ueber "..". Auf macOS laufen dieselben Faelle mit echten Pfaden in guard-workspace-tests.
+$zz = if ($isWindowsHost) { 'C:\tmp\claude-501' } else { '/private/tmp/claude-501' }
+$tr = [string][IO.Path]::DirectorySeparatorChar
+Pruef "52 Zone: Datei darin"                     (Test-PathWithin ($zz + $tr + 'projekt' + $tr + 'x.md') $zz) "True"
+Pruef "53 Zone: Praefix-Falle claude-5010"       (Test-PathWithin ($zz + '0' + $tr + 'x.md') $zz) "False"
+Pruef "54 Zone: andere Nummer claude-502"        (Test-PathWithin ($zz.Substring(0, $zz.Length - 1) + '2' + $tr + 'x.md') $zz) "False"
+Pruef "55 Zone: Ausbruch ueber .."               (Test-PathWithin ($zz + $tr + '..' + $tr + 'x.md') $zz) "False"
+Pruef "56 Zone: Elternordner selbst"             (Test-PathWithin (Split-Path -Parent $zz) $zz) "False"
 if ($isWindowsHost) {
-    $altScratch = @(Normalize-AbsolutePath (Join-Path $tempPath 'claude'))
+    $altScratch =@(Normalize-AbsolutePath (Join-Path $tempPath 'claude'))
     if ($env:LOCALAPPDATA) { $altScratch += Normalize-AbsolutePath (Join-Path (Join-Path $env:LOCALAPPDATA 'Temp') 'claude') }
     Pruef "50 Windows: Zonen wie vor 6.4"        ((Get-Arbeitsbereich $repo).scratch -join '|') ($altScratch -join '|')
     Pruef "51 Windows: keine uid"                (Get-EigeneUid) ""
