@@ -60,8 +60,11 @@ param(
     [switch]$Reparatur,
     [string]$Stand = '',
     [string]$Version = '',
-    [switch]$ImKind
+    [switch]$ImKind,
+    [int]$Nachpruefung = 5
 )
+# -Nachpruefung <Sekunden> (seit 6.3): So lange wartet das Skript, nachdem es Sperren in die Kopie oder Eintraege in die
+# Projektdatei geschrieben hat, und prueft dann, ob alle Sperren noch da sind. 0 schaltet die Wartezeit ab (Testreihe).
 # -Reparatur ohne -Stand (seit dem Schlusstest von 6.0): nimmt den eigenen gespeicherten Stand aus den persoenlichen
 # Einstellungen. -ImKind: laeuft auch im Repo des Kinds; so ruft es die Versionspruefung, wenn -NurProfil die Kopie
 # nicht erneuern darf (Update halb fertig, Tag lokal abweichend), und so fuehrt der Besitzer es von Hand aus.
@@ -96,10 +99,26 @@ $env:GIT_NO_REPLACE_OBJECTS = '1'
 # Eine andere Quelle als das Grundgeruest gibt es nur in der Testreihe, mit eigenem Testprofil (wie version-check.ps1).
 if ($Quelle -ne 'https://github.com/flomeile/leo-core' -and -not $Heim) { "Abgebrochen: -Quelle gilt nur zusammen mit -Heim (Testreihe). Nichts geaendert."; exit 2 }
 
+# Die Sperren laufen in den Projektdateien seit 6.3 ueber den Verteiler leo-hook.ps1 im Repo (Meldung eines Nutzers:
+# Ein Virenschutz verschob ein Sperr-Skript in die Quarantaene, und der direkte Aufruf sperrte danach jeden
+# Werkzeugaufruf mit einer Meldung ueber einen fehlenden Parameter). Der Verteiler sperrt dann ebenso, sagt aber,
+# welche Datei fehlt und warum wahrscheinlich. Beide Formen werden erkannt; die alte schreibt dieses Skript um.
+$verteilerRx = '00_INDEX[\\/]+scripts[\\/]+leo-hook\.ps1"?\s+-Repo\s+(?:"[^"]*"|\S+)\s+-Skript\s+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt)(.*)$'
+function Get-KernEintrag([string]$cmd) {
+    if ($cmd -match $verteilerRx) { return @{ name = $matches[1]; rest = $matches[2] } }
+    if ($cmd -match $kernRx) { return @{ name = $matches[1]; rest = $matches[2] } }
+    return $null
+}
+
 function Neuer-Befehl([string]$name, [string]$rest, [string]$wurzel) {
+    # Ohne Verteiler im Repo (Update halb fertig) bleibt der direkte Aufruf; ein Eintrag auf einen fehlenden Verteiler
+    # sperrte sonst jede Sperre zugleich.
+    $ueber = ($sperren -contains $name) -and (Test-Path -LiteralPath (Join-Path (Join-Path (Join-Path $repo '00_INDEX') 'scripts') 'leo-hook.ps1'))
     if ($Plattform -eq 'windows') {
+        if ($ueber) { return 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $wurzel + '\00_INDEX\scripts\leo-hook.ps1" -Repo "' + $wurzel + '" -Skript ' + $name + $rest }
         return 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $wurzel + '\00_INDEX\scripts\' + $name + '.ps1"' + $rest
     }
+    if ($ueber) { return '"' + $Pwsh + '" -NoProfile -File "' + $wurzel + '/00_INDEX/scripts/leo-hook.ps1" -Repo "' + $wurzel + '" -Skript ' + $name + $rest }
     return '"' + $Pwsh + '" -NoProfile -File "' + $wurzel + '/00_INDEX/scripts/' + $name + '.ps1"' + $rest
 }
 
@@ -112,9 +131,10 @@ function Richte-Ein($json, [string]$wurzel, [switch]$MitOnFailure) {
             foreach ($h in @($gruppe.hooks)) {
                 if (-not $h -or [string]$h.type -ne 'command') { continue }
                 $cmd = [string]$h.command
-                if ($cmd -notmatch $kernRx) { continue }
-                $name = $matches[1]
-                $rest = $matches[2]
+                $k = Get-KernEintrag $cmd
+                if (-not $k) { continue }
+                $name = $k.name
+                $rest = $k.rest
                 $neu = Neuer-Befehl $name $rest $wurzel
                 if ($cmd -ne $neu) {
                     $h.command = $neu
@@ -159,9 +179,9 @@ function Ergaenze-Pflicht($json, [string]$wurzel, [switch]$MitOnFailure) {
             foreach ($gruppe in @($liste.Value)) {
                 if (-not $gruppe -or -not $gruppe.PSObject.Properties['hooks']) { continue }
                 $alt = @($gruppe.hooks)
-                $neu = @($alt | Where-Object { -not ([string]$_.command -match '[\x00-\x1F]' -and [string]$_.command -match ([regex]::Escape($p.name.Substring(1)) + '\.ps1')) })
+                $neu = @($alt | Where-Object { -not ([string]$_.command -match '[\x00-\x1F]' -and [string]$_.command -match ([regex]::Escape($p.name.Substring(1)) + '(\.ps1|"|\s|$)')) })
                 if ($neu.Count -ne $alt.Count) { $gruppe.hooks = $neu; $aenderungen += "$($p.ereignis) / $($p.name): beschaedigten Eintrag entfernt (Steuerzeichen im Befehl)" }
-                foreach ($h in $neu) { if ([string]$h.command -match $kernRx -and $matches[1] -eq $p.name) { $da = $true } }
+                foreach ($h in $neu) { $k = Get-KernEintrag ([string]$h.command); if ($k -and $k.name -eq $p.name) { $da = $true } }
             }
         }
         if ($da) { continue }
@@ -273,7 +293,13 @@ if ($Reparatur) {
         # Vollstaendig heisst: alles da, was der Stand der Kopie verlangt (seit 6.1, Get-KopieFehlt). Eine Kopie aus 6.0
         # ohne guard-finanzen.ps1 ist nach dem Update auf 6.1 nicht kaputt, sondern nur noch nicht erneuert.
         $fehlend = @(Get-KopieFehlt $prof.kopie)
-        if ($fehlend.Count -eq 0) { exit 0 }
+        # Fehlt eine Datei, die schon die letzte Reparatur zurueckgeholt hat, entfernt sie etwas immer wieder, meist ein
+        # Virenschutz (seit 6.3, Meldung eines Nutzers). Die Liste der letzten Reparatur steht neben version.txt und
+        # verfaellt beim ersten Start, an dem die Kopie vollstaendig ist.
+        $merker = Join-Path $prof.kopie 'reparatur-last-run.txt'
+        if ($fehlend.Count -eq 0) { if (Test-Path -LiteralPath $merker) { Remove-Item -LiteralPath $merker -Force -ErrorAction SilentlyContinue }; exit 0 }
+        $zuletzt = if (Test-Path -LiteralPath $merker) { @([System.IO.File]::ReadAllLines($merker)) } else { @() }
+        $wieder = @($fehlend | Where-Object { $zuletzt -contains $_ })
         if (-not $Stand) {
             $gesp = Get-GespeicherterStand $prof
             if ($gesp) { $Stand = $gesp.stand; if (-not $Version) { $Version = $gesp.version } }
@@ -303,7 +329,12 @@ if ($Reparatur) {
             if ((Test-Path -LiteralPath $q) -and -not (Test-Path -LiteralPath $ziel)) { New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ziel) | Out-Null; Copy-Item -LiteralPath $q -Destination $ziel -Force }
         }
         if ($Version) { [System.IO.File]::WriteAllText((Join-Path $prof.kopie 'version.txt'), $Version) }
-        "Die Kopie der Sperren fuer alle Projekte war unvollstaendig ($($fehlend -join ', ')) und ist ohne Netz aus dem beim Einrichten auf GitHub geprueften Stand $Version wiederhergestellt (hooks-einrichten.ps1 -Reparatur). Sag es der Person in einer Zeile."
+        try { [System.IO.File]::WriteAllLines($merker, [string[]]$fehlend) } catch { }
+        if ($wieder.Count -gt 0) {
+            "Die Kopie der Sperren fuer alle Projekte war erneut unvollstaendig ($($wieder -join ', ') fehlte schon beim letzten Start) und ist wiederhergestellt. Etwas entfernt diese Datei immer wieder, meist ein Virenschutz, der sie faelschlich fuer eine Bedrohung haelt. Sag der Person in zwei Saetzen: Im Virenschutz das Repo $repo und den Ordner $($prof.kopie) als Ausnahme fuer Skripte eintragen (ANLEITUNG.md, Teil 5, Schritt 7c, Abschnitt `"Wenn ein Virenschutz eine Sperre entfernt`"); sonst sperrt bald wieder jeder Werkzeugaufruf."
+        } else {
+            "Die Kopie der Sperren fuer alle Projekte war unvollstaendig ($($fehlend -join ', ')) und ist ohne Netz aus dem beim Einrichten auf GitHub geprueften Stand $Version wiederhergestellt (hooks-einrichten.ps1 -Reparatur). Sag es der Person in einer Zeile."
+        }
     } catch {
         "Die Kopie der Sperren fuer alle Projekte ist unvollstaendig und liess sich nicht wiederherstellen ($($_.Exception.Message)). Bis dahin sperrt Claude Code jeden Werkzeugaufruf, in jedem Projekt. Sag der Person in zwei Saetzen, dass sie in ihrem eigenen PowerShell-Fenster mit Netz ausfuehrt: powershell -NoProfile -ExecutionPolicy Bypass -File `"$repo\00_INDEX\scripts\hooks-einrichten.ps1`" -NurProfil ; wurde das Repo verschoben, denselben Befehl am neuen Ort (er raeumt die alten Eintraege ab); gibt es das Repo nicht mehr, steht der Notausgang in ANLEITUNG.md, Teil 5, Schritt 7c (Sperren aus den persoenlichen Einstellungen entfernen)."
     }
@@ -311,6 +342,8 @@ if ($Reparatur) {
 }
 
 $fehlt = $false
+$script:projektGeschrieben = $false
+$script:kopieGeschrieben = $false
 if ($NurProfil) { }
 elseif (Test-Path -LiteralPath $Datei) {
     $json = Get-Content -LiteralPath $Datei -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -320,7 +353,7 @@ elseif (Test-Path -LiteralPath $Datei) {
     else {
         $fehlt = $true
         if ($Pruefen) { "Claude Code ($Datei): fehlt noch:"; $a | ForEach-Object { "  $_" } }
-        else { Schreibe-Json $json $Datei; "Claude Code ($Datei): eingerichtet:"; $a | ForEach-Object { "  $_" } }
+        else { Schreibe-Json $json $Datei; $script:projektGeschrieben = $true; "Claude Code ($Datei): eingerichtet:"; $a | ForEach-Object { "  $_" } }
     }
 } else { "Keine $Datei gefunden; nichts eingerichtet." ; $fehlt = $true }
 
@@ -412,6 +445,7 @@ function Richte-Profil-Ein {
             if (-not $Pruefen) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ziel) | Out-Null
                 [System.IO.File]::WriteAllBytes($ziel, $inhalt)
+                $script:kopieGeschrieben = $true
             }
         }
     }
@@ -508,6 +542,26 @@ if (-not $OhneProfil) {
     $ergebnis = @(Richte-Profil-Ein)
     $ergebnis | Where-Object { $_ -is [string] }
     if (@($ergebnis | Where-Object { $_ -is [bool] })[-1]) { $fehlt = $true }
+}
+
+# Nachpruefung (seit 6.3, Meldung eines Nutzers): Ein Virenschutz verschob ein Sperr-Skript Sekunden nach dem Schreiben in
+# die Quarantaene, im Repo wie in der Kopie, und der naechste Werkzeugaufruf scheiterte an der Sperre. Nach dem Schreiben
+# wartet das Skript kurz und prueft, ob alle Sperren noch da sind; die Sperren im Repo prueft es bei jedem vollen Lauf.
+if (-not $Pruefen) {
+    if ($Nachpruefung -gt 0 -and ($script:kopieGeschrieben -or $script:projektGeschrieben)) { Start-Sleep -Seconds $Nachpruefung }
+    $weg = @()
+    if (-not $NurProfil) {
+        foreach ($n in @($sperren) + @('leo-hook')) {
+            $q = Join-Path (Join-Path (Join-Path $repo '00_INDEX') 'scripts') ($n + '.ps1')
+            if (-not (Test-Path -LiteralPath $q)) { $weg += $q }
+        }
+    }
+    $profNach = Get-ProfilOrt $repo $Heim
+    if ($script:kopieGeschrieben) { foreach ($rel in @(Get-KopieFehlt $profNach.kopie)) { $weg += (Join-Path $profNach.kopie $rel) } }
+    if ($weg.Count -gt 0) {
+        $fehlt = $true
+        "Achtung, Sperren fehlen: " + ($weg -join ', ') + ". Laeuft gerade ein Update, das sie noch schreibt, ist das erwartbar. Sonst ist die haeufigste Ursache ein Virenschutz, der sie faelschlich fuer eine Bedrohung haelt und in die Quarantaene verschiebt; dann sperrt der naechste Werkzeugaufruf. Abhilfe: im Virenschutz das Repo $repo und den Ordner $($profNach.kopie) als Ausnahme fuer Skripte eintragen und die Dateien zurueckholen (ANLEITUNG.md, Teil 5, Schritt 7c, Abschnitt `"Wenn ein Virenschutz eine Sperre entfernt`")."
+    }
 }
 
 # Claude Code kennt "onFailure" erst ab 2.1.295; aeltere Fassungen lassen einen Hook, der nicht

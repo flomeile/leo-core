@@ -1,0 +1,36 @@
+{
+  "zweck": "Beispielsatz fuer den Findetest (findetest.py, Skill leo-system-optimierung, Schritt 6d) zu den Dateien des Grundgeruests. Ersetzt wird er bei jedem Update; deine eigenen Fragen zu deinen Dateien stehen in findetest-fragen.json daneben, die ein Update nie anfasst.",
+  "fragen": [
+    {
+      "id": "F01",
+      "frage": "Wie lange brauche ich ungefähr, um die Google-Anbindung einmalig einzurichten?",
+      "erwartet": ["ANLEITUNG.md"],
+      "antwort": "zwanzig Minuten|20 Minuten"
+    },
+    {
+      "id": "F02",
+      "frage": "Nach wie langer Zeit soll mich der Agent darauf hinweisen, dass seine Modellempfehlungen veraltet sein könnten?",
+      "erwartet": ["10_System/Modellwahl.md"],
+      "antwort": "3 Monate|drei Monate"
+    },
+    {
+      "id": "F03",
+      "frage": "Warum steht im Befehl für den täglichen Automatik-Lauf der volle Pfad zur PowerShell?",
+      "erwartet": ["ANLEITUNG.md"],
+      "antwort": "Benutzer-PATH|PATH nicht"
+    },
+    {
+      "id": "F04",
+      "frage": "Mein Antivirus löscht ständig eines der Schutzskripte. Was mache ich?",
+      "erwartet": ["ANLEITUNG.md"],
+      "antwort": "leo-sperren",
+      "schwer": true
+    },
+    {
+      "id": "F05",
+      "frage": "Wie viel Historie bekommt die Wegwerf-Kopie, in der die Prüfläufe laufen?",
+      "erwartet": ["00_INDEX/scripts/pruefkopie.ps1"],
+      "antwort": "depth 1|flach|keine Historie"
+    }
+  ]
+}

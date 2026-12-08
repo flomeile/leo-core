@@ -3,7 +3,7 @@ name: leo-system-optimierung
 trigger: '"system-optimierung", "system optimieren", "optimierungslauf", "pruefset fahren", "prüfset fahren", "messlauf", "regeltreue messen"'
 zweck: Misst mit kalten Prüfset-Läufen, ob das System seine eigenen Regeln einhält, leitet aus Durchfallern gezielte Regel- oder Mechanik-Fixes ab und misst nach; Rollback bei sinkender Quote
 type: skill
-version: 3.1
+version: 3.2
 ---
 
 # Skill: Leo System-Optimierung
@@ -76,6 +76,14 @@ Grundlage ist der Bericht, der bei jedem Health-Check aus `00_INDEX\scripts\sess
 Ergebnis des Schritts: ein Abschnitt "Token-Verbrauch" im Bericht mit den drei grössten Hebeln als entscheidungsreifer Zug (Datei, Änderung, erwartete Ersparnis). Was `[NAME]` entscheidet, wird im selben Zug in Skill, `AGENTS.md` oder Modellwahl geschrieben.
 
 **Bündelung des Laufs selbst** (seit 3.3): Die kalten Fälle laufen parallel als PowerShell-Jobs aus einem Skript, die JSONL-Auswertung und die Analysen aus 6b je als ein Skript. Ein Lauf nacheinander kostet dieselben Tokens und ein Vielfaches der Zeit.
+
+### 6d. Findetest: findet der Agent die richtige Datei? (seit 6.3)
+Das Prüfset misst Regeltreue, der Findetest das Finden: ein fester Satz Fragen, je Frage die Datei oder Dateien mit der Antwort und ein Muster für den belegten Wert. `00_INDEX\scripts\findetest.py` lässt jede Frage kalt in der Wegwerf-Kopie laufen (ohne Schreibwerkzeuge, Fragensätze und Skript aus der Kopie entfernt) und wertet das Werkzeugprotokoll aus. Gefunden heisst: die Datei geöffnet oder ihre Inhaltszeilen aus einer Suche gelesen. Ziel mindestens 90 Prozent; zusätzlich gemeldet: wie oft die Antwort den belegten Wert trägt und in wie vielen Läufen ein Index gelesen wurde (Suchstrategie, `AGENTS.md`, Abschnitt 4).
+- **Fragensatz:** Deine Fragen stehen in `00_INDEX\scripts\findetest-fragen.json` (deine Datei, ein Update fasst sie nie an). Solange es sie nicht gibt, läuft der Beispielsatz `findetest-fragen-beispiel.json` mit fünf Fragen zu den Dateien des Grundgerüsts; er zeigt das Format und misst nur das Grundgerüst. Den eigenen Satz baust du aus deinen Themenordnern: etwa zwanzig bis fünfzig Fragen in deinen eigenen Worten statt im Dateinamen, alle Themenordner vertreten, keine Antwort aus dem geladenen Grundkontext (sie misst kein Finden), dazu einige schwere Fragen (Feld `schwer`), deren Schlüsselwörter nicht in der Zieldatei stehen, damit die Synonymsuche geprüft wird.
+- **Wann:** vor und nach jeder Änderung an Index-Mechanik, Ordnerstruktur, Suchstrategie oder Grundkontext, sonst nicht routinemässig. Jede Frage ist ein kalter Modellaufruf mit vollem Grundkontext; für eine gezielte Frage genügt eine Auswahl mit `--fragen`, für die schweren `--fragen schwer`.
+- **Vorher immer** `python 00_INDEX/scripts/findetest.py pruefen` (ohne Modell, Sekunden): meldet umbenannte oder gelöschte Zieldateien und Muster, die dort nicht mehr stehen. Eine Umbenennung ziehst du im Fragensatz nach, sonst misst der Test den Fragensatz statt den Agenten.
+- **Ablauf:** `python 00_INDEX/scripts/findetest.py lauf`, danach `python 00_INDEX/scripts/findetest.py auswertung`; Bericht in `<Repo> Artifacts\_Cache\findetest\bericht.md`, den Ordner danach löschen. Je verfehlter Frage gehört in den Bericht, welche Dateien stattdessen gelesen wurden; daraus folgt der Fix (Index-Beschreibung schärfen, Synonym ergänzen, Datei verschieben), nie eine angepasste Frage, damit die Quote steigt. Steht eine Antwort auch in einer zweiten Datei, wird diese erst nach Prüfung als zulässig nachgetragen, nie um einen Treffer zu retten.
+- **Ausgangswert festhalten:** Der erste volle Lauf kommt mit Datum, Quote, Kosten je Frage und Befund in deine Prüfset-Datei; spätere Läufe messen dagegen.
 
 ### 7. Abschliessen
 Prüfset-Datei: Ergebnis als Zahl, Lauf-Datum, `stand:` aktualisieren. Eigene Pfade committen und pushen. Bericht: Quote vorher/nachher, jeder Durchfaller mit Wurzel und Fix, Lean-Stand in KB.

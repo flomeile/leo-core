@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-workspace.ps1\"",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-workspace",
             "onFailure": "block"
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-git.ps1\"",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-git",
             "onFailure": "block"
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-mail.ps1\"",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-mail",
             "onFailure": "block"
           }
         ]
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-read.ps1\"",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-read",
             "onFailure": "block"
           }
         ]
@@ -47,7 +47,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-fremdsysteme.ps1\"",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-fremdsysteme",
             "onFailure": "block"
           }
         ]
@@ -57,7 +57,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-extern.ps1\"",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-extern",
             "onFailure": "block"
           }
         ]
@@ -67,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-finanzen.ps1\"",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-finanzen",
             "onFailure": "block"
           }
         ]
@@ -77,7 +77,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-fremdinhalt.ps1\"",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-fremdinhalt",
             "onFailure": "block"
           }
         ]
@@ -99,7 +99,7 @@
           {
             "type": "command",
             "timeout": 60,
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-finanzen.ps1\""
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-finanzen"
           }
         ]
       }
@@ -121,7 +121,7 @@
           {
             "type": "command",
             "timeout": 20,
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-finanzen.ps1\""
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-finanzen"
           }
         ]
       },
@@ -131,7 +131,7 @@
           {
             "type": "command",
             "timeout": 15,
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-fremdinhalt.ps1\""
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-fremdinhalt"
           }
         ]
       }
@@ -142,7 +142,7 @@
           {
             "type": "command",
             "timeout": 15,
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\guard-fremdinhalt.ps1\""
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-fremdinhalt"
           }
         ]
       }

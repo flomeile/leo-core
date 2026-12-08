@@ -38,6 +38,9 @@ function Pruef([string]$name, $ist, $soll) {
 function Starte([string]$skript, [string]$argumente, [string]$eingabe = '', [hashtable]$umgebung = @{}) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $psExe
+    # Seit 6.3 wartet hooks-einrichten.ps1 nach dem Schreiben einige Sekunden (Nachpruefung gegen Virenschutz); in der
+    # Reihe ohne Wartezeit, die Nachpruefung selbst prueft Fall 18.
+    if ($skript -like '*hooks-einrichten.ps1' -and $argumente -notmatch '-Nachpruefung') { $argumente += ' -Nachpruefung 0' }
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$skript`" $argumente"
     $psi.UseShellExecute = $false
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
@@ -84,7 +87,7 @@ Pruef "1 Pruefen meldet fehlendes onFailure" $r.code "1"
 $r = Starte $einrichten "-OhneProfil -Plattform windows -Datei `"$sw`" -CodexDatei `"$keinCodex`""
 $j = Get-Content -LiteralPath $sw -Raw -Encoding UTF8 | ConvertFrom-Json
 Pruef "2 Windows: Sperre hat onFailure block" ([string]$j.hooks.PreToolUse[0].hooks[0].onFailure) "block"
-Pruef "3 Windows: Befehl bleibt powershell" ([string]$j.hooks.PreToolUse[0].hooks[0].command -like 'powershell -NoProfile*guard-read.ps1"') "True"
+Pruef "3 Windows: Sperre ueber den Verteiler im Repo" ([string]$j.hooks.PreToolUse[0].hooks[0].command -like 'powershell -NoProfile*\leo-hook.ps1" -Repo "${CLAUDE_PROJECT_DIR}" -Skript guard-read') "True"
 Pruef "4 Eigener Hook unveraendert" ([string]$j.hooks.PreToolUse[1].hooks[0].command) "echo eigener-hook"
 Pruef "5 Eigener Hook ohne onFailure" ([string]$j.hooks.PreToolUse[1].hooks[0].onFailure) ""
 Pruef "6 SessionStart ohne onFailure" ([string]$j.hooks.SessionStart[0].hooks[0].onFailure) ""
@@ -93,15 +96,38 @@ $r = Starte $einrichten "-OhneProfil -Plattform windows -Datei `"$sw`" -CodexDat
 Pruef "8 Zweiter Lauf: nichts mehr zu tun" $r.code "0"
 $r = Starte $einrichten "-OhneProfil -Plattform posix -Pwsh /opt/homebrew/bin/pwsh -Datei `"$sp`" -CodexDatei `"$keinCodex`""
 $j = Get-Content -LiteralPath $sp -Raw -Encoding UTF8 | ConvertFrom-Json
-Pruef "9 posix (ungeprueft): Befehl mit pwsh-Pfad" ([string]$j.hooks.PreToolUse[0].hooks[0].command) '"/opt/homebrew/bin/pwsh" -NoProfile -File "${CLAUDE_PROJECT_DIR}/00_INDEX/scripts/guard-read.ps1"'
+Pruef "9 posix (ungeprueft): Befehl mit pwsh-Pfad" ([string]$j.hooks.PreToolUse[0].hooks[0].command) '"/opt/homebrew/bin/pwsh" -NoProfile -File "${CLAUDE_PROJECT_DIR}/00_INDEX/scripts/leo-hook.ps1" -Repo "${CLAUDE_PROJECT_DIR}" -Skript guard-read'
 Pruef "10 posix (ungeprueft): -Hook bleibt" ([string]$j.hooks.SessionStart[0].hooks[0].command -like '*eingehaengte-repos-aktuell.ps1" -Hook SessionStart') "True"
 Pruef "11 posix (ungeprueft): onFailure block" ([string]$j.hooks.PreToolUse[0].hooks[0].onFailure) "block"
 $cx = Join-Path $tmp 'codex.json'
 [System.IO.File]::WriteAllText($cx, '{ "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"PFAD-ZU-DEINEM-REPO\\00_INDEX\\scripts\\guard-read.ps1\"" } ] } ] } }', $utf8)
 $r = Starte $einrichten "-OhneProfil -Plattform windows -Datei `"$sw`" -CodexDatei `"$cx`""
 $j = Get-Content -LiteralPath $cx -Raw -Encoding UTF8 | ConvertFrom-Json
-Pruef "12 Codex: Platzhalter durch Repo ersetzt" ([string]$j.hooks.PreToolUse[0].hooks[0].command -like ('*"' + $repo + '\00_INDEX\scripts\guard-read.ps1"')) "True"
+Pruef "12 Codex: Platzhalter durch Repo ersetzt" ([string]$j.hooks.PreToolUse[0].hooks[0].command -like ('*"' + $repo + '\00_INDEX\scripts\leo-hook.ps1" -Repo "' + $repo + '" -Skript guard-read')) "True"
 Pruef "13 Codex: kein onFailure" ([string]$j.hooks.PreToolUse[0].hooks[0].onFailure) ""
+
+# --- Verteiler im Repo (seit 6.3, Meldung eines Nutzers: ein Virenschutz verschob ein Sperr-Skript in die Quarantaene,
+# und der direkte Aufruf sperrte jeden Werkzeugaufruf mit einer unverstaendlichen Meldung) -----------------------------
+$vk = Join-Path $tmp 'Verteiler Kind'
+foreach ($rel in @('00_INDEX/scripts/leo-hook.ps1', '00_INDEX/scripts/lib/arbeitsbereich.ps1', '00_INDEX/scripts/lib/schutzliste.ps1', '00_INDEX/scripts/lib/eingehaengt-ausschluss.ps1')) {
+    $z = Join-Path $vk $rel; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $z) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repo $rel) -Destination $z
+}
+$einVk = @{ tool_name = 'Bash'; tool_input = @{ command = 'git status' }; cwd = $vk } | ConvertTo-Json -Compress
+$r = Starte (Join-Path $vk '00_INDEX/scripts/leo-hook.ps1') "-Repo `"$vk`" -Skript guard-git" $einVk @{ CLAUDE_PROJECT_DIR = $vk }
+Pruef "14 Verteiler im Repo, Sperre fehlt: Exit 2" $r.code "2"
+Pruef "15 Meldung nennt Datei, Virenschutz, Rueckweg" ([string]($r.out -match 'guard-git\.ps1' -and $r.out -match 'Virenschutz' -and $r.out -match 'checkout -- 00_INDEX/scripts/guard-git\.ps1')) "True"
+$vlRepo = Join-Path $repo '00_INDEX/scripts/leo-hook.ps1'
+$einStatus = @{ tool_name = 'Bash'; tool_input = @{ command = 'git status' }; cwd = $repo } | ConvertTo-Json -Compress
+$r = Starte $vlRepo "-Repo `"$repo`" -Skript guard-git" $einStatus @{ CLAUDE_PROJECT_DIR = $repo }
+Pruef "16 Verteiler im Repo: git status frei" ([string]($r.code -eq 0 -and (Urteil $r) -eq 'PASS')) "True"
+$einAlles = @{ tool_name = 'Bash'; tool_input = @{ command = 'git add -A' }; cwd = $repo } | ConvertTo-Json -Compress
+$r = Starte $vlRepo "-Repo `"$repo`" -Skript guard-git" $einAlles @{ CLAUDE_PROJECT_DIR = $repo }
+Pruef "17 Verteiler im Repo: pauschales Stagen gesperrt" (Urteil $r) "DENY"
+# Nachpruefung nach dem Schreiben: Fehlt eine Sperre im Repo, sagt das Einrichten es mit dem Virenschutz als Ursache.
+$swV = Join-Path $vk 'settings.json'; [System.IO.File]::WriteAllText($swV, $alt, $utf8)
+$r = Starte (Join-Path $repo '00_INDEX/scripts/hooks-einrichten.ps1') "-OhneProfil -Plattform windows -Datei `"$swV`" -CodexDatei `"$keinCodex`" -Nachpruefung 1"
+Pruef "18 Nachpruefung: Repo vollstaendig, keine Meldung" ([string]($r.out -notmatch 'Sperren fehlen')) "True"
 
 # --- sperre-haerten.ps1 im Testordner -----------------------------------------------------------
 $haerten = Join-Path $PSScriptRoot 'sperre-haerten.ps1'
@@ -384,6 +410,16 @@ $r = Starte $repSkript $repArg '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $a
 Pruef "72 Ganze Kopie geloescht: wiederhergestellt" ([string]((Test-Path -LiteralPath $vpE) -and $r.out -match 'wiederhergestellt')) "True"
 $r = Starte $repSkript $repArg '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $anderes }
 Pruef "73 Vollstaendige Kopie: Reparatur schweigt" ([string]([string]::IsNullOrWhiteSpace($r.out))) "True"
+# Seit 6.3: Fehlt dieselbe Datei nach der Reparatur wieder, nennt die Meldung den Virenschutz und beide Orte.
+$vgE = Join-Path $poE.kopie '00_INDEX/scripts/guard-git.ps1'
+Remove-Item -LiteralPath $vgE -Force
+$r = Starte $repSkript $repArg '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $anderes }
+Pruef "73b Einmal entfernt: ohne Hinweis auf Virenschutz" ([string]((Test-Path -LiteralPath $vgE) -and $r.out -match 'wiederhergestellt' -and $r.out -notmatch 'Virenschutz')) "True"
+Remove-Item -LiteralPath $vgE -Force
+$r = Starte $repSkript $repArg '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $anderes }
+Pruef "73c Erneut entfernt: Virenschutz und beide Orte" ([string]((Test-Path -LiteralPath $vgE) -and $r.out -match 'Virenschutz' -and $r.out -match 'leo-sperren')) "True"
+$r = Starte $repSkript $repArg '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $anderes }
+Pruef "73d Danach vollstaendig: schweigt, Merker weg" ([string]([string]::IsNullOrWhiteSpace($r.out) -and -not (Test-Path -LiteralPath (Join-Path $poE.kopie 'reparatur-last-run.txt')))) "True"
 Remove-Item -LiteralPath $poE.kopie -Recurse -Force
 $r = Starte $repSkript $repArg '{"source":"startup"}' @{ CLAUDE_PROJECT_DIR = $mini }
 Pruef "74 Im Kind selbst: Reparatur ueberlaesst es der Versionspruefung" ([string](Test-Path -LiteralPath $vpE)) "False"
@@ -574,6 +610,8 @@ $r = Starte (Join-Path $halb '00_INDEX/scripts/hooks-einrichten.ps1') "-OhneProf
 $jh = Get-Content -LiteralPath $swH -Raw -Encoding UTF8 | ConvertFrom-Json
 Pruef "86 Halbes Update: kein Eintrag ohne Skript" (@($jh.hooks.PreToolUse | ForEach-Object { $_.hooks } | Where-Object { [string]$_.command -match 'guard-(fremdsysteme|extern)' }).Count) "0"
 Pruef "87 Halbes Update: vorhandene Sperre mit block" ([string](@($jh.hooks.PreToolUse | ForEach-Object { $_.hooks } | Where-Object { [string]$_.command -match 'guard-read' })[0].onFailure)) "block"
+Pruef "87b Halbes Update ohne Verteiler: direkter Aufruf bleibt" ([string](@($jh.hooks.PreToolUse | ForEach-Object { $_.hooks } | Where-Object { [string]$_.command -match 'guard-read' })[0].command -like '*\guard-read.ps1"')) "True"
+Pruef "87c Nachpruefung nennt fehlende Sperren und Virenschutz" ([string]($r.out -match 'Sperren fehlen' -and $r.out -match 'Virenschutz' -and $r.out -match 'Update')) "True"
 $r = Starte $einrichten "-NurProfil -Quelle `"$mini`""
 Pruef "88 Fremde Quelle ohne Testprofil abgelehnt" $r.code "2"
 
