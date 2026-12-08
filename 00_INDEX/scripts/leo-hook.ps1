@@ -31,6 +31,30 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Fehlalarm eines Virenschutzes (seit 6.3, Meldung eines Nutzers): Manche Virenschutzprogramme halten ein Sperr-Skript
+# fuer eine Bedrohung und verschieben es in die Quarantaene. Ein Hook, der ein fehlendes Skript direkt mit -File startet,
+# sperrt dann jeden Werkzeugaufruf mit einer Meldung ueber einen fehlenden Parameter, die niemand versteht.
+$virenschutz = 'Haeufigste Ursache: Ein Virenschutz hat die Datei als vermeintliche Bedrohung in die Quarantaene verschoben (Fehlalarm). Abhilfe in ANLEITUNG.md, Teil 5, Schritt 7c, Abschnitt "Wenn ein Virenschutz eine Sperre entfernt": im Virenschutz das Repo und den Ordner .leo-sperren im Benutzerprofil als Ausnahme fuer Skripte eintragen, dann die Datei zurueckholen.'
+
+# Lauf aus dem Repo selbst (seit 6.3): Die Hooks in .claude\settings.json starten die Sperren ueber diesen Verteiler,
+# damit ein fehlendes Skript eine verstaendliche Meldung bekommt. Dort startet er die Sperre genau wie vorher der
+# direkte Aufruf (sie bestimmt das Repo aus ihrem eigenen Ort) und prueft nur, was dieser eine Aufruf braucht; die
+# Pruefung der ganzen Kopie unten gilt fuer die Kopien ausserhalb des Repos.
+$skriptRepo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$imRepo = $false
+try { $imRepo = [System.IO.Path]::GetFullPath($skriptRepo).TrimEnd('\', '/') -ieq [System.IO.Path]::GetFullPath($Repo).TrimEnd('\', '/') } catch { }
+if ($imRepo -and $Skript -like 'guard-*') {
+    $sep = [string][System.IO.Path]::DirectorySeparatorChar
+    $noetig = @('lib\arbeitsbereich.ps1', 'lib\schutzliste.ps1', 'lib\eingehaengt-ausschluss.ps1', ($Skript + '.ps1'))
+    $fehltHier = @($noetig | Where-Object { -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot ($_ -replace '\\', $sep))) })
+    if ($fehltHier.Count -gt 0) {
+        [Console]::Error.WriteLine("Eine Sperre deines Agenten fehlt: " + (($fehltHier | ForEach-Object { '00_INDEX/scripts/' + ($_ -replace '\\', '/') }) -join ', ') + " ist im Repo $skriptRepo nicht mehr da. Bis sie zurueck ist, bleibt jeder Werkzeugaufruf gesperrt, absichtlich. $virenschutz Zurueckholen im eigenen PowerShell-Fenster: git -C `"$skriptRepo`" checkout -- " + (($fehltHier | ForEach-Object { '00_INDEX/scripts/' + ($_ -replace '\\', '/') }) -join ' ') + " . Sag das der Person in zwei Saetzen; du kannst es nicht selbst beheben.")
+        exit 2
+    }
+    & (Join-Path $PSScriptRoot ($Skript + '.ps1'))
+    exit $LASTEXITCODE
+}
+
 # Unvollstaendige Kopie (seit 6.0, Zweitpruefung): Statt mit einem Ladefehler zu enden, sperrt der Verteiler mit
 # einer Meldung, die sagt, wie die Kopie heilt. Exit 2 zeigt Claude Code die Meldung als Sperrgrund an.
 # Seit 6.1 gehoert guard-finanzen.ps1 dazu; sicherheitsmail.json nicht: Fehlt sie, blendet die Finanz-Sperre keine
@@ -46,7 +70,7 @@ if ($fehlt.Count -gt 0) {
     $weg = if ($imSystem) { 'Der Besitzer fuehrt sperre-haerten.ps1 in seinem eigenen Fenster erneut aus (Adminrechte).' }
            elseif (-not $repoDa) { "Das Repo $Repo gibt es dort nicht mehr. Wurde es verschoben oder umbenannt, fuehrt der Besitzer in seinem eigenen Fenster am neuen Ort aus: powershell -NoProfile -ExecutionPolicy Bypass -File `"<neuer Ort>\00_INDEX\scripts\hooks-einrichten.ps1`" -NurProfil (das raeumt die alten Eintraege ab); ein Start von Claude Code im verschobenen Repo erledigt dasselbe mit Netz. Gibt es das Repo nicht mehr, steht der Notausgang in ANLEITUNG.md, Teil 5, Schritt 7c." }
            else { "Claude Code neu starten: Der Sessionstart stellt die Kopie ohne Netz wieder her, auch im Repo des Kinds. Sonst fuehrt der Besitzer in seinem eigenen Fenster aus: powershell -NoProfile -ExecutionPolicy Bypass -File `"$Repo\00_INDEX\scripts\hooks-einrichten.ps1`" -NurProfil -Reparatur" }
-    [Console]::Error.WriteLine("Die Kopie der Sperren ist unvollstaendig (" + ($fehlt -join ', ') + " fehlt in $PSScriptRoot). Bis sie repariert ist, bleibt jeder Werkzeugaufruf gesperrt, absichtlich. $weg Sag das der Person in zwei Saetzen; du kannst es nicht selbst beheben.")
+    [Console]::Error.WriteLine("Die Kopie der Sperren ist unvollstaendig (" + ($fehlt -join ', ') + " fehlt in $PSScriptRoot). Bis sie repariert ist, bleibt jeder Werkzeugaufruf gesperrt, absichtlich. $weg Fehlt dieselbe Datei nach der Reparatur bald wieder: $virenschutz Sag das der Person in zwei Saetzen; du kannst es nicht selbst beheben.")
     exit 2
 }
 . (Join-Path (Join-Path $PSScriptRoot 'lib') 'arbeitsbereich.ps1')
@@ -71,7 +95,7 @@ $env:LEO_REPO_PFAD = $kind
 if ($Skript -like 'guard-*') {
     $ziel = Join-Path $PSScriptRoot ($Skript + '.ps1')
     if (-not (Test-Path -LiteralPath $ziel)) {
-        [Console]::Error.WriteLine("Sperre $Skript fehlt in der Kopie ($PSScriptRoot). Der Besitzer fuehrt sperre-haerten.ps1 oder hooks-einrichten.ps1 erneut aus.")
+        [Console]::Error.WriteLine("Sperre $Skript fehlt in der Kopie ($PSScriptRoot). Der Besitzer fuehrt sperre-haerten.ps1 oder hooks-einrichten.ps1 erneut aus. $virenschutz")
         exit 2
     }
     if ($Skript -in @('guard-read', 'guard-workspace')) { & $ziel -Repo $zone }

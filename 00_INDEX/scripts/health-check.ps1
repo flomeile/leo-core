@@ -878,7 +878,7 @@ if (-not (Test-Path $guardSkript)) {
         $ohne = @()
         foreach ($g in @($hcJson.hooks.PreToolUse)) {
             foreach ($h in @($g.hooks)) {
-                if ([string]$h.command -match '(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt)\.ps1' -and [string]$h.onFailure -ne 'block') { $ohne += $matches[1] }
+                if ([string]$h.command -match '(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt)(\.ps1|"|\s|$)' -and [string]$h.onFailure -ne 'block') { $ohne += $matches[1] }
             }
         }
         if ($ohne.Count -gt 0) {
@@ -930,7 +930,7 @@ if (-not (Test-Path $guardSkript)) {
         try {
             $fj = $guardSettingsText | ConvertFrom-Json
             foreach ($ev in @('PreToolUse', 'PostToolUse', 'SessionStart')) {
-                $treffer = @(@($fj.hooks.$ev) | ForEach-Object { @($_.hooks) } | Where-Object { [string]$_.command -match 'guard-finanzen\.ps1' })
+                $treffer = @(@($fj.hooks.$ev) | ForEach-Object { @($_.hooks) } | Where-Object { [string]$_.command -match 'guard-finanzen(\.ps1|"|\s|$)' })
                 if ($treffer.Count -eq 0) { $fehlendeEreignisse += $ev }
             }
         } catch { $fehlendeEreignisse = @('PreToolUse', 'PostToolUse', 'SessionStart') }
@@ -955,7 +955,7 @@ if (-not (Test-Path $guardSkript)) {
         try {
             $fj = $guardSettingsText | ConvertFrom-Json
             foreach ($ev in @('PreToolUse', 'PostToolUse', 'Stop')) {
-                $treffer = @(@($fj.hooks.$ev) | ForEach-Object { @($_.hooks) } | Where-Object { [string]$_.command -match 'guard-fremdinhalt\.ps1' })
+                $treffer = @(@($fj.hooks.$ev) | ForEach-Object { @($_.hooks) } | Where-Object { [string]$_.command -match 'guard-fremdinhalt(\.ps1|"|\s|$)' })
                 if ($treffer.Count -eq 0) { $fehlendeEreignisse += $ev }
             }
         } catch { $fehlendeEreignisse = @('PreToolUse', 'PostToolUse', 'Stop') }

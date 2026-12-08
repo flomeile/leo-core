@@ -231,6 +231,9 @@ try {
     $exe = if ($isWindowsHost) { 'powershell -NoProfile -ExecutionPolicy Bypass -File' } else { '"' + (Join-Path $PSHOME 'pwsh') + '" -NoProfile -File' }
     $verteiler = Join-Path (Join-Path (Join-Path $ort.kopie '00_INDEX') 'scripts') 'leo-hook.ps1'
     $kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(?:\s+-Hook\s+(\w+))?'
+    # Seit 6.3 starten die Projektdateien die Sperren ueber den Verteiler im Repo (leo-hook.ps1 -Repo ... -Skript <name>);
+    # beide Formen gelten als Kern-Hook, sonst fehlten die Sperren in den verwalteten Einstellungen.
+    $verteilerRx = '00_INDEX[\\/]+scripts[\\/]+leo-hook\.ps1"?\s+-Repo\s+(?:"[^"]*"|\S+)\s+-Skript\s+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt)(?:\s+-Hook\s+(\w+))?'
     $settings = Get-Content -LiteralPath (Join-Path (Join-Path $repo '.claude') 'settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $hooks = [ordered]@{}
     $fremd = @()
@@ -239,7 +242,7 @@ try {
         foreach ($gruppe in @($ereignis.Value)) {
             $neue = @()
             foreach ($h in @($gruppe.hooks)) {
-                if ([string]$h.type -eq 'command' -and [string]$h.command -match $kernRx) {
+                if ([string]$h.type -eq 'command' -and ([string]$h.command -match $verteilerRx -or [string]$h.command -match $kernRx)) {
                     $name = $matches[1]
                     $cmd = $exe + ' "' + $verteiler + '" -Repo "' + $repo + '" -Skript ' + $name
                     if ($matches[2]) { $cmd += ' -Hook ' + $matches[2] }
