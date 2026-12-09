@@ -23,8 +23,12 @@ $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $report = Join-Path $repo "10_System\health-check-report.txt"
 $checker = Join-Path $PSScriptRoot "health-check.ps1"
 
+# Interpreter je Plattform (seit 6.4, Issue #16): "powershell" gibt es nur unter Windows; auf macOS und Linux
+# startet der Health-Check mit dem pwsh, der dieses Skript gerade ausfuehrt.
+$exe = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') { 'powershell' } else { Join-Path $PSHOME 'pwsh' }
+
 try {
-    $aus = & powershell -NoProfile -ExecutionPolicy Bypass -File $checker 2>&1 | ForEach-Object { "$_" }
+    $aus = & $exe -NoProfile -ExecutionPolicy Bypass -File $checker 2>&1 | ForEach-Object { "$_" }
 
     $befunde = @($aus | Where-Object { $_ -match '^\[(WARN|FAIL)\]' })
     $summe   = @($aus | Where-Object { $_ -match '^(Zusammenfassung|VERDIKT)' })

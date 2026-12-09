@@ -7,7 +7,7 @@
 # DIE STANDARDSPERRE (AGENTS.md Abschnitt 18): Ab Werk liest und schreibt der Agent nur in
 #   - dem eigenen Repo,
 #   - den Geschwisterordnern "<Repo> Archiv" und "<Repo> Artifacts",
-#   - dem Scratchpad des Werkzeugs (<Temp>\claude).
+#   - dem Scratchpad des Werkzeugs (<Temp>\claude, auf macOS und Linux auch /tmp/claude-<uid>, Get-ScratchRoh).
 # Dazu kommt, nur zum Lesen, die Werkzeug-Infrastruktur, ohne die der Agent nicht arbeitet: der
 # eigene Projektordner des Werkzeugs (~/.claude/projects/<Repo-Name>, dort legt Claude Code grosse
 # Werkzeugausgaben und das Memory ab) und die Skill- und Plugin-Ordner des Werkzeugs
@@ -257,6 +257,78 @@ function Split-ListenZeile([string]$zeile) {
     return @{ pfad = $n; stufe = $stufe }
 }
 
+# Eintraege der anderen Plattform (seit 6.4, Issue #16): Wer ein Repo zwischen Windows und macOS oder Linux umzieht,
+# findet in den Listen Pfade, die dort nichts bedeuten (C:\Ordner auf dem Mac, /Users/... unter Windows). Sie wirken
+# nicht, liessen sich mit freigeben.ps1 aber auch nicht zuruecknehmen, weil der Pfad als relativ galt und an den
+# aktuellen Ordner gehaengt wurde. $win steht fuer die Reihe offen, damit sie beide Plattformen prueft.
+function Test-FremdePlattform([string]$p, [bool]$win = $isWindowsHost) {
+    $p = ([string]$p).Trim().Trim('"').Trim("'")
+    # Unter Windows kennt Git-Bash /c/... und /tmp; beides formt Normalize-AbsolutePath um, es ist kein fremder Pfad.
+    if ($win) { return ($p -match '^/(?!/)' -and $p -notmatch '^/[a-zA-Z](/|$)' -and $p -notmatch '^/tmp(/|$)') }
+    return ($p -match '^[a-zA-Z]:[\\/]' -or $p -match '^\\\\')
+}
+
+# Der Pfadteil einer Listenzeile, wie er dasteht (ohne Stufe, ohne Aufloesung); leer fuer Kommentar und Leerzeile.
+function Get-ListenPfadRoh([string]$zeile) {
+    $l = ([string]$zeile).Trim()
+    if ($l -eq '' -or $l.StartsWith('#')) { return '' }
+    if ($l -match $stufenRx) { $l = $matches[2].Trim() }
+    return $l
+}
+
+function Get-FremdeEintraege([string]$datei, [bool]$win = $isWindowsHost) {
+    $liste = @()
+    if (-not $datei -or -not (Test-Path -LiteralPath $datei)) { return $liste }
+    foreach ($line in Get-Content -LiteralPath $datei -Encoding UTF8) {
+        $roh = Get-ListenPfadRoh $line
+        if ($roh -and (Test-FremdePlattform $roh $win)) { $liste += $roh }
+    }
+    return $liste
+}
+
+# Vergleichsform eines fremden Eintrags: Windows-Pfade ohne Unterschied von Gross/Klein und Trenner, POSIX-Pfade
+# woertlich; der Trenner am Ende zaehlt nicht.
+function Get-FremdSchluessel([string]$p) {
+    $p = ([string]$p).Trim().Trim('"').Trim("'")
+    if ($p -match '^[a-zA-Z]:[\\/]' -or $p -match '^\\\\') { return $p.Replace('/', '\').TrimEnd('\').ToLowerInvariant() }
+    return $p.TrimEnd('/')
+}
+
+# Entfernt Eintraege der anderen Plattform woertlich, ohne Pfadaufloesung. Rueckgabe: Zahl der entfernten Zeilen.
+function Remove-FremderEintrag([string]$datei, [string]$eintrag, [bool]$win = $isWindowsHost) {
+    if (-not $datei -or -not (Test-Path -LiteralPath $datei)) { return 0 }
+    $soll = Get-FremdSchluessel $eintrag
+    $neu = @(); $weg = 0
+    foreach ($z in @(Get-Content -LiteralPath $datei -Encoding UTF8)) {
+        $roh = Get-ListenPfadRoh $z
+        if ($roh -and (Test-FremdePlattform $roh $win) -and ((Get-FremdSchluessel $roh) -ceq $soll)) { $weg++ } else { $neu += $z }
+    }
+    if ($weg -gt 0) { [System.IO.File]::WriteAllLines($datei, [string[]]$neu, (New-Object System.Text.UTF8Encoding($false))) }
+    return $weg
+}
+
+# Scratchpad des Werkzeugs (seit 6.4 je Plattform, Issue #16): unter Windows <Temp>\claude, dazu die Langform ueber
+# LOCALAPPDATA (TEMP kann in der 8.3-Kurzform stehen, das Werkzeug meldet die Langform); auf macOS und Linux
+# <Temp>/claude und der Ort, den Claude Code dort tatsaechlich vorgibt: /tmp/claude-<uid>, auf macOS gemeldet als
+# /private/tmp/claude-<uid> (/tmp zeigt dort auf /private/tmp). Liefert die Pfade roh; alle Werte kommen als
+# Parameter, damit die Reihe beide Plattformen prueft.
+function Get-ScratchRoh([bool]$win, [string]$temp, [string]$localAppData, [string]$uid) {
+    $liste = @()
+    if ($win) {
+        $liste += $temp.TrimEnd('\', '/') + '\claude'
+        if ($localAppData) { $liste += $localAppData.TrimEnd('\', '/') + '\Temp\claude' }
+    } else {
+        $liste += $temp.TrimEnd('/') + '/claude'
+        if ($uid -match '^\d+$') { $liste += @("/tmp/claude-$uid", "/private/tmp/claude-$uid") }
+    }
+    return $liste
+}
+
+function Get-EigeneUid {
+    if ($isWindowsHost) { return '' }
+    try { return [string](& id -u 2>$null | Select-Object -First 1) } catch { return '' }
+}
+
 function Read-PfadListe([string]$datei, [switch]$NurSchreiben) {
     $list = @()
     if (-not $datei -or -not (Test-Path -LiteralPath $datei)) { return $list }
@@ -278,12 +350,7 @@ function Get-Arbeitsbereich([string]$repoRoh, [string]$indexOrdner = '') {
     $name = Split-Path -Leaf $repo
     $index = Join-Path $repo '00_INDEX'
     $listen = if ($indexOrdner) { $indexOrdner } else { $index }
-    $scratch = @(Normalize-AbsolutePath (Join-Path $tempPath 'claude'))
-    # Unter Windows kann TEMP in der 8.3-Kurzform stehen (C:\Users\ANNAMU~1\...), waehrend das
-    # Werkzeug die Langform meldet. Die Langform ueber LOCALAPPDATA kommt deshalb dazu.
-    if ($isWindowsHost -and $env:LOCALAPPDATA) {
-        $scratch += Normalize-AbsolutePath (Join-Path (Join-Path $env:LOCALAPPDATA 'Temp') 'claude')
-    }
+    $scratch = @(foreach ($s in (Get-ScratchRoh $isWindowsHost $tempPath $env:LOCALAPPDATA (Get-EigeneUid))) { Normalize-AbsolutePath $s })
     $werkzeugLesen = @()
     if ($homePath) {
         $claudeDir = Join-Path $homePath '.claude'

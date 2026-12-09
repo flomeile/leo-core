@@ -25,8 +25,14 @@
 #
 # Aufruf: pwsh -NoProfile -ExecutionPolicy Bypass -File "<REPO>\00_INDEX\scripts\build-skill-wrapper.ps1"
 # Der Repo-Root wird aus dem Skript-Speicherort abgeleitet, kein hartcodierter Pfad.
+# -Plattform windows|posix (seit 6.4) setzt das Zeilenende fuer die Testreihe; ohne Angabe gilt dieser Rechner.
+param([ValidateSet('', 'windows', 'posix')][string]$Plattform = '')
 
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+# Zeilenende je Plattform (seit 6.4, Issue #16): Unter Windows CRLF wie bisher (Git speichert mit core.autocrlf LF);
+# auf macOS und Linux LF, sonst erschienen alle Zeiger nach jedem Lauf als vollstaendig geaendert.
+if (-not $Plattform) { $Plattform = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') { 'windows' } else { 'posix' } }
+$nl = if ($Plattform -eq 'windows') { "`r`n" } else { "`n" }
 $registerFile = Join-Path $repo "02_Skills\Skill-Register.md"
 
 # UTF-8 ohne BOM, identisch unter Windows PowerShell 5.1 und PowerShell 7.
@@ -151,13 +157,13 @@ foreach ($r in $rows) {
         "Erzeugt von ``00_INDEX\scripts\build-skill-wrapper.ps1`` aus ``02_Skills\Skill-Register.md``.",
         "Nicht von Hand ändern: Änderungen gehen beim nächsten Lauf verloren.",
         "Dieses Verzeichnis ist wegwerfbar, das System läuft ohne es unverändert weiter."
-    ) -join "`r`n"
+    ) -join $nl
 
     # Zwei Fassungen: eine spec-konforme fuer alle Harnesses, eine mit dem
     # Claude-Code-eigenen Feld nur fuer .claude\skills\.
     $bodies[$r.Slug] = @{
-        Spec   = (($fm       -join "`r`n") + $rest + "`r`n")
-        Claude = (($fmClaude -join "`r`n") + $rest + "`r`n")
+        Spec   = (($fm       -join $nl) + $rest + $nl)
+        Claude = (($fmClaude -join $nl) + $rest + $nl)
     }
 }
 

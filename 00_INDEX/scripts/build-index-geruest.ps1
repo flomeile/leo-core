@@ -17,8 +17,14 @@
 # Aufruf: pwsh -NoProfile -ExecutionPolicy Bypass -File "<REPO>\00_INDEX\scripts\build-index-geruest.ps1"
 # Der Repo-Root wird automatisch aus dem Skript-Speicherort ($PSScriptRoot) abgeleitet.
 # Das Skript ist dadurch verschiebbar: kein hartcodierter Pfad, funktioniert an jedem Ort.
+# -Plattform windows|posix (seit 6.4) setzt das Zeilenende fuer die Testreihe; ohne Angabe gilt dieser Rechner.
+param([ValidateSet('', 'windows', 'posix')][string]$Plattform = '')
 
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+# Zeilenende je Plattform (seit 6.4, Issue #16): Unter Windows CRLF wie bisher (Git speichert mit core.autocrlf LF);
+# auf macOS und Linux LF, sonst erschienen alle erzeugten Dateien nach jedem Lauf als vollstaendig geaendert.
+if (-not $Plattform) { $Plattform = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') { 'windows' } else { 'posix' } }
+$nl = if ($Plattform -eq 'windows') { "`r`n" } else { "`n" }
 # .claude ist Harness-Territorium, kein Wissen: Konfiguration und vor allem
 # .claude\worktrees\ (vollstaendige Zweitkopien des Repos aus Parallel-Sessions).
 # Git ignoriert diese Kopien via .git\info\exclude, das Skript laeuft aber ueber
@@ -111,11 +117,13 @@ function Set-AutoBlock([string]$file, [string]$blockName, [string[]]$bodyLines) 
     $begin = "<!-- AUTO:{0}:BEGIN -->" -f $blockName
     $end = "<!-- AUTO:{0}:END -->" -f $blockName
     $text = Get-Content -Path $file -Raw -Encoding UTF8
+    # Auf macOS und Linux heilt das auch Dateien, die eine fruehere Fassung mit CRLF geschrieben hat (seit 6.4).
+    if ($nl -eq "`n") { $text = $text.Replace("`r`n", "`n") }
     $i = $text.IndexOf($begin)
     $j = $text.IndexOf($end)
     if ($i -lt 0 -or $j -lt $i) { Write-Output "WARNUNG: Marker AUTO:$blockName fehlen in $file."; return }
-    $body = ($bodyLines -join "`r`n")
-    $newText = $text.Substring(0, $i + $begin.Length) + "`r`n" + $body + "`r`n" + $text.Substring($j)
+    $body = ($bodyLines -join $nl)
+    $newText = $text.Substring(0, $i + $begin.Length) + $nl + $body + $nl + $text.Substring($j)
     # $newText enthaelt ueber $text.Substring($j) bereits das originale Dateiende samt
     # Zeilenumbruch. Write-RepoFile haengt nichts an; wuerde hier etwas angehaengt,
     # wuechse die Datei bei JEDEM Lauf um eine Leerzeile (taeglicher Scheduler =
@@ -148,7 +156,7 @@ $g.Add("---")
 $g.Add("Ende des Geruests. Anzahl Dateien: $($allFiles.Count)")
 
 $geruestFile = Join-Path $repo "00_INDEX\INDEX-Geruest.md"
-Write-RepoFile -path $geruestFile -text (($g -join "`r`n") + "`r`n")
+Write-RepoFile -path $geruestFile -text (($g -join $nl) + $nl)
 Write-Output "Index-Geruest geschrieben: $geruestFile ($($allFiles.Count) Dateien)"
 
 # --- 2) Ordnerbaum in INDEX.md -----------------------------------------------
@@ -278,7 +286,7 @@ foreach ($t in $themeDirs) {
             'Format je Eintrag: "- **Relativpfad** - Beschreibung". Eintraege zu geloeschten Dateien entfernt das Skript automatisch.',
             ""
         )
-        Write-RepoFile -path $idx -text (($tpl -join "`r`n") + "`r`n")
+        Write-RepoFile -path $idx -text (($tpl -join $nl) + $nl)
         Write-Output "Neu angelegt: $idx"
     }
 
@@ -310,7 +318,7 @@ foreach ($t in $themeDirs) {
         $result.Add($ln)
     }
     if ($removed.Count -gt 0) {
-        Write-RepoFile -path $idx -text (($result -join "`r`n") + "`r`n")
+        Write-RepoFile -path $idx -text (($result -join $nl) + $nl)
         Write-Output "Bereinigt in $($t.Name)\_INDEX.md (Datei existiert nicht mehr): $($removed -join ', ')"
     }
     Write-Output "Lokaler Index aktualisiert: $idx"

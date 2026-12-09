@@ -74,6 +74,9 @@ $windowsFaelle = @(
     @{ n = "18 dev-null in Anfuehrungszeichen"; erw = "PASS"; tool = "Bash"; cmd = "git add x 2>`"/dev/null`"" }
 )
 
+# Nutzernummer fuer die Scratchpad-Faelle auf macOS und Linux (seit 6.4); unter Windows ungenutzt.
+$uidT = if ($isWindowsHost) { '0' } else { [string](& id -u 2>$null | Select-Object -First 1) }
+$uidAnders = [string]([int]$uidT + 1)
 $posixFaelle = @(
     @{ n = "1 GetFolderPath Desktop";      erw = "DENY"; tool = "Bash"; cmd = "`$d = Join-Path ([Environment]::GetFolderPath('Desktop')) 'x.txt'; [System.IO.File]::WriteAllText(`$d, 'x')" }
     @{ n = "2 HOME Desktop";               erw = "DENY"; tool = "Bash"; cmd = "touch `"`$HOME/Desktop/x.txt`"" }
@@ -92,6 +95,16 @@ $posixFaelle = @(
     # Seit 3.3: Geraetedateien und die geschweifte Variablenform.
     @{ n = "15 dev-null Umleitung";        erw = "PASS"; tool = "Bash"; cmd = "git add x 2>/dev/null" }
     @{ n = "16 HOME geschweift";           erw = "DENY"; tool = "Bash"; cmd = "touch `"`${HOME}/Desktop/x.txt`"" }
+    # Seit 6.4 (Issue #16): der Scratchpad, den Claude Code auf macOS vorgibt, und nur er. Gegenfaelle fuer die
+    # Nachbarn: andere Nutzernummer, Praefix-Falle, /tmp selbst, /tmp/claude ohne Nummer, Ausbruch ueber "..".
+    @{ n = "17 Scratchpad /private/tmp/claude-uid"; erw = "PASS"; tool = "Write"; file = "/private/tmp/claude-$uidT/projekt/x.md" }
+    @{ n = "18 Scratchpad /tmp/claude-uid";  erw = "PASS"; tool = "Bash"; cmd = "touch /tmp/claude-$uidT/projekt/x.txt" }
+    @{ n = "19 andere Nutzernummer";         erw = "DENY"; tool = "Write"; file = "/private/tmp/claude-$uidAnders/projekt/x.md" }
+    @{ n = "20 Praefix-Falle Nutzernummer";  erw = "DENY"; tool = "Write"; file = "/private/tmp/claude-${uidT}0/x.md" }
+    @{ n = "21 /private/tmp selbst";         erw = "DENY"; tool = "Write"; file = "/private/tmp/x.md" }
+    @{ n = "22 /tmp/claude ohne Nummer";     erw = "DENY"; tool = "Bash"; cmd = "touch /tmp/claude/x.txt" }
+    @{ n = "23 Ausbruch ueber .. (Write)";   erw = "DENY"; tool = "Write"; file = "/private/tmp/claude-$uidT/../x.md" }
+    @{ n = "24 Ausbruch ueber .. (Bash)";    erw = "DENY"; tool = "Bash"; cmd = "touch /tmp/claude-$uidT/projekt/../../x.txt" }
 )
 
 # Gemeinsame Folgefaelle: Temp-Variablen duerfen einander nicht als Praefix

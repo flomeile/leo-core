@@ -8,7 +8,7 @@ type: readme
 
 Harness-unabhängiges Wissenssystem. Alles Wissen liegt als Markdown in thematischen Ordnern; jedes LLM mit Datei- und Werkzeug-Zugriff kann darauf arbeiten.
 
-Dies ist **Leo Core**, Version 6.3: das leere Grundgerüst mit der kompletten Mechanik, aber ohne Inhalte. Du füllst es mit deinen eigenen Themen. Bis Version 2.6 hiess dieses Repo `leo-starter`; "Starter" beschrieb den ersten Tag, "Core" beschreibt, was es geworden ist: ein laufend aktualisierter Kern, den die abgeleiteten Systeme ziehen (Skill `leo-mechanik-update`) und an den sie Verbesserungen zurückschicken. Die Kernschicht, die ein Update ersetzt, steht in `10_System\Kern-Dateien.md`; alles Persönliche bleibt stehen.
+Dies ist **Leo Core**, Version 6.4: das leere Grundgerüst mit der kompletten Mechanik, aber ohne Inhalte. Du füllst es mit deinen eigenen Themen. Bis Version 2.6 hiess dieses Repo `leo-starter`; "Starter" beschrieb den ersten Tag, "Core" beschreibt, was es geworden ist: ein laufend aktualisierter Kern, den die abgeleiteten Systeme ziehen (Skill `leo-mechanik-update`) und an den sie Verbesserungen zurückschicken. Die Kernschicht, die ein Update ersetzt, steht in `10_System\Kern-Dateien.md`; alles Persönliche bleibt stehen.
 
 ## Ab Werk zu: was dein Agent auf deinem Rechner sieht
 
@@ -16,7 +16,7 @@ Dies ist **Leo Core**, Version 6.3: das leere Grundgerüst mit der kompletten Me
 
 **Freigeben kannst nur du**, mit dem Befehl `00_INDEX\scripts\freigeben.ps1` in deinem eigenen PowerShell-Fenster, und jedes Mal entscheidest du, ob dein Agent dort nur lesen oder auch schreiben darf. Dein Agent kann das nicht, auch nicht auf deine Bitte hin; braucht er einen Ordner, erklärt er dir den Grund und gibt dir den fertigen Befehl. **Ehrlich zur Grenze:** Die Sperre besteht aus Hooks, die vor jedem Schritt des Agenten prüfen. Sie fangen das Versehen zuverlässig ab, aber allein nicht die Absicht; wer sie gezielt umgehen will, kommt vorbei. Seit 5.1 bleibt die Sperre zu, wenn ein Hook nicht startet, und mit einem Befehl kannst du sie härten: Die Sperren kommen in einen Systemordner, den nur ein Administrator ändern kann, und dein Agent kann sie dann nicht mehr abschalten (`ANLEITUNG.md`, Teil 5, Schritt 7c).
 
-**Auf macOS und Linux brauchst du PowerShell 7, bevor du deinen Agenten startest** (`brew install --cask powershell`, danach ein Einrichtungsbefehl, `ANLEITUNG.md`, Teil 5, Schritt 7a). Ohne PowerShell 7 kann dein Agent nichts lesen, nichts schreiben und keinen Befehl ausführen, weil die Sperre zu bleibt, wenn sie nicht startet. Getestet ist der Kern nur unter Windows; Rückmeldungen vom Mac sind als Issue oder Pull Request willkommen.
+**Auf macOS und Linux brauchst du PowerShell 7, bevor du deinen Agenten startest** (das Installationspaket von Microsoft, nicht Homebrew, danach ein Einrichtungsbefehl, `ANLEITUNG.md`, Teil 5, Schritt 7a). Ohne PowerShell 7 kann dein Agent nichts lesen, nichts schreiben und keinen Befehl ausführen, weil die Sperre zu bleibt, wenn sie nicht startet. Getestet ist der Kern nur unter Windows; Rückmeldungen vom Mac sind als Issue oder Pull Request willkommen.
 
 ## Zwei Regeln für den Betrieb
 

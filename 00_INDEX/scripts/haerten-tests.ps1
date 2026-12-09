@@ -94,6 +94,13 @@ Pruef "6 SessionStart ohne onFailure" ([string]$j.hooks.SessionStart[0].hooks[0]
 Pruef "7 permissions bleiben" ([string]$j.permissions.deny[0]) "Read(**/.env)"
 $r = Starte $einrichten "-OhneProfil -Plattform windows -Datei `"$sw`" -CodexDatei `"$keinCodex`" -Pruefen"
 Pruef "8 Zweiter Lauf: nichts mehr zu tun" $r.code "0"
+# Seit 6.4 (Issue #16): Ohne Kommandozeile claude (etwa nur die Desktop-App) endet die Einrichtung ohne rote Meldung.
+$pfadOhne = (@($env:PATH -split [IO.Path]::PathSeparator | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $_ 'claude.exe')) -and -not (Test-Path -LiteralPath (Join-Path $_ 'claude.cmd')) -and -not (Test-Path -LiteralPath (Join-Path $_ 'claude.ps1')) -and -not (Test-Path -LiteralPath (Join-Path $_ 'claude')) }) -join [IO.Path]::PathSeparator)
+$swC = Join-Path $tmp 'settings-ohne-claude.json'; [System.IO.File]::WriteAllText($swC, $alt, $utf8)
+$r = Starte $einrichten "-OhneProfil -Plattform windows -Datei `"$swC`" -CodexDatei `"$keinCodex`"" '' @{ PATH = $pfadOhne }
+Pruef "8b Ohne claude: Exitcode 0" $r.code "0"
+Pruef "8c Ohne claude: keine Fehlermeldung" ([string]($r.out -match '(?i)(nicht als Name|not recognized|CommandNotFound)')) "False"
+Pruef "8d Ohne claude: trotzdem eingerichtet" ([string]((Get-Content -LiteralPath $swC -Raw) -match 'onFailure')) "True"
 $r = Starte $einrichten "-OhneProfil -Plattform posix -Pwsh /opt/homebrew/bin/pwsh -Datei `"$sp`" -CodexDatei `"$keinCodex`""
 $j = Get-Content -LiteralPath $sp -Raw -Encoding UTF8 | ConvertFrom-Json
 Pruef "9 posix (ungeprueft): Befehl mit pwsh-Pfad" ([string]$j.hooks.PreToolUse[0].hooks[0].command) '"/opt/homebrew/bin/pwsh" -NoProfile -File "${CLAUDE_PROJECT_DIR}/00_INDEX/scripts/leo-hook.ps1" -Repo "${CLAUDE_PROJECT_DIR}" -Skript guard-read'
@@ -293,6 +300,25 @@ $r = Starte $miniEinrichten "-Plattform windows -Heim `"$heimT`" -Quelle `"$mini
 Pruef "55b Profil: Freigabe aus dem Repo bleibt draussen" ([string]([System.IO.File]::ReadAllText($listeKopie) -notmatch 'C:\\Users')) "True"
 if ($null -eq $repoAlt) { Remove-Item -LiteralPath $listeRepo -Force } else { [System.IO.File]::WriteAllText($listeRepo, $repoAlt, $utf8) }
 if ($null -eq $kopieAlt) { Remove-Item -LiteralPath $listeKopie -Force } else { [System.IO.File]::WriteAllText($listeKopie, $kopieAlt, $utf8) }
+# Seit 6.4: der Notausgang aus ANLEITUNG.md, Teil 5, Schritt 7c, so wie er dort steht, gegen echt eingerichtete
+# persoenliche Einstellungen. Er muss alle Sperren entfernen, auch die bei Stop (seit 6.2), und Eigenes stehen lassen.
+$notZeile = @(Get-Content -LiteralPath (Join-Path $repo 'ANLEITUNG.md') -Encoding UTF8 | Where-Object { $_ -like '$p = "$HOME/.claude/settings.json"*' })
+Pruef "55c Notausgang steht in der Anleitung" $notZeile.Count "1"
+$notSet = Join-Path $tmp 'notausgang-settings.json'
+$jn = Get-Content -LiteralPath $po.settings -Raw -Encoding UTF8 | ConvertFrom-Json
+$jn.hooks.Stop = @($jn.hooks.Stop) + @([pscustomobject]@{ hooks = @([pscustomobject]@{ type = 'command'; command = 'echo eigener-stop' }) })
+[System.IO.File]::WriteAllText($notSet, ($jn | ConvertTo-Json -Depth 30), $utf8)
+$vorStop = @($jn.hooks.Stop | Where-Object { $_.hooks.command -match 'leo-sperren' }).Count
+$notSkript = Join-Path $tmp 'notausgang.ps1'
+[System.IO.File]::WriteAllText($notSkript, $notZeile[0].Replace('"$HOME/.claude/settings.json"', ("'" + $notSet + "'")), (New-Object System.Text.UTF8Encoding($true)))
+$r = Starte $notSkript ''
+$jn2 = Get-Content -LiteralPath $notSet -Raw -Encoding UTF8 | ConvertFrom-Json
+$rest = 0
+foreach ($e in @('PreToolUse', 'PostToolUse', 'SessionStart', 'Stop')) { $rest += @($jn2.hooks.$e | Where-Object { $_ -and ($_.hooks.command -match 'leo-sperren|-Reparatur -Stand') }).Count }
+Pruef "55d Notausgang: vorher eine Sperre bei Stop" ([string]($vorStop -ge 1)) "True"
+Pruef "55e Notausgang: danach keine Sperre, auch bei Stop" $rest "0"
+Pruef "55f Notausgang: eigener Eintrag bei Stop bleibt" (@($jn2.hooks.Stop | Where-Object { $_ -and $_.hooks.command -eq 'echo eigener-stop' }).Count) "1"
+Pruef "55g Notausgang: Leseverbote bleiben" ([string](@($jn2.permissions.deny) -contains 'Read(~/.ssh/**)')) "True"
 # Vierte Pruefung von 6.0: Die Haertung nimmt Sperren aus dem geprueften Stand und Matcher aus der festen Liste, und
 # eine aus der Projektdatei geloeschte Sperre fehlt trotzdem nicht. guard-read.ps1 im Mini-Kind ist seit Fall 55 veraendert.
 $sysM = Join-Path $tmp 'System Mini'

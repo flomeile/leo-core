@@ -36,6 +36,8 @@ param(
 #   ... freigeben.ps1 -Werkzeug <name> -Entziehen   diese Erlaubnis zuruecknehmen
 # Eingetragen wird in 00_INDEX\extern-freigaben.txt; das Werkzeug laeuft danach wieder ueber die normale
 # Berechtigungsabfrage des Werkzeugs.
+# Seit 6.4: Eintraege eines Rechners mit anderem Betriebssystem (C:\Ordner auf dem Mac, /Users/... unter Windows)
+# zeigt der Aufruf ohne Pfad gesondert an; -Entziehen bzw. -Entsperren nimmt sie woertlich zurueck.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Join-Path $PSScriptRoot 'lib') 'arbeitsbereich.ps1')
@@ -161,6 +163,13 @@ function Zeige-Stand {
     ""
     "Darin wieder gesperrt (" + $ab.sperrDatei + "):"
     if ($ab.sperren.Count -eq 0) { "  (nichts)" } else { foreach ($s in $ab.sperren) { "  " + $s } }
+    $fremd = @(Get-FremdeEintraege $ab.freigabeDatei) + @(Get-FremdeEintraege $ab.sperrDatei)
+    if ($fremd.Count -gt 0) {
+        ""
+        "Eintraege eines Rechners mit anderem Betriebssystem (wirken hier nicht; zuruecknehmen mit -Entziehen,"
+        "eine Sperre mit -Entsperren, den Pfad so angeben, wie er hier steht):"
+        foreach ($f in $fremd) { "  " + $f }
+    }
     ""
     "Alles andere auf diesem Rechner ist fuer den Agenten zu. Zugangsdaten bleiben immer zu."
     ""
@@ -187,6 +196,33 @@ if ([Console]::IsInputRedirected) {
 # Pfad bestimmen: ~ und Variablen aufloesen, relative Angaben gegen das aktuelle Verzeichnis.
 $roh = $Pfad.Trim().Trim('"').Trim("'")
 $roh = Expand-BekannteVariablen $roh
+
+# Ein Pfad der anderen Plattform (seit 6.4, Issue #16), etwa C:\Ordner auf dem Mac: Er wirkt auf diesem Rechner nicht.
+# Zuruecknehmen geht woertlich, so wie er in der Liste steht; eintragen geht nie.
+if (Test-FremdePlattform $roh) {
+    if (-not ($Entziehen.IsPresent -or $Entsperren.IsPresent)) {
+        "$roh ist ein Pfad fuer ein anderes Betriebssystem und wirkt auf diesem Rechner nicht. Nichts geaendert."
+        exit 1
+    }
+    $dateiF = if ($Entsperren.IsPresent) { $ab.sperrDatei } else { $ab.freigabeDatei }
+    $soll = Get-FremdSchluessel $roh
+    if (@(Get-FremdeEintraege $dateiF | Where-Object { (Get-FremdSchluessel $_) -ceq $soll }).Count -eq 0) { "Stand nicht in $dateiF. Nichts geaendert."; exit 0 }
+    ""
+    "Eintrag eines Rechners mit anderem Betriebssystem entfernen: $roh"
+    "Er wirkt auf diesem Rechner nicht; nach dem Entfernen fehlt er auch auf dem anderen Rechner, sobald dieser das Repo holt."
+    ""
+    $antwort = Read-Host "Fortfahren? (j/n)"
+    if ($antwort -notmatch '^\s*(j|ja|y|yes)\s*$') { "Abgebrochen, nichts geaendert."; exit 1 }
+    [void](Remove-FremderEintrag $dateiF $roh)
+    "Entfernt aus $dateiF."
+    Commit-Liste $dateiF
+    Uebernimm-Listen
+    "Wirkt ab dem naechsten Werkzeugaufruf deines Agenten, ohne Neustart."
+    $ab = Get-Arbeitsbereich $repoRoh
+    Zeige-Stand
+    exit 0
+}
+
 $ziel = Normalize-AbsolutePath $roh
 if (-not $ziel) { $ziel = Normalize-AbsolutePath (Join-Path (Get-Location).Path $roh) }
 if (-not $ziel) { "Kein gueltiger Pfad: $Pfad"; exit 1 }

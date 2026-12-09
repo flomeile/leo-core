@@ -34,12 +34,15 @@ $re = '(?i)(?<![\p{L}\p{N}])(?:' + (($begriffe | ForEach-Object { [regex]::Escap
 if ($Email -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { throw "Keine gueltige Mailadresse: $Email" }
 if ($Email -match $re) { throw "Die Adresse $Email steht auf der Sperrliste (private Adresse?). Es braucht die geschaeftliche Adresse." }
 
-$leoRoot = (Resolve-Path $Leo).Path.TrimEnd('\')
+. (Join-Path (Join-Path $PSScriptRoot 'lib') 'eingehaengt-ausschluss.ps1')
+$leoRoot = (Resolve-Path $Leo).Path.TrimEnd('\', '/')
 $inner = if ([IO.Path]::IsPathRooted($Ordner)) { $Ordner } else { Join-Path $leoRoot $Ordner }
-$inner = (Resolve-Path $inner).Path.TrimEnd('\')
-if (-not $Alleinstehend -and -not $inner.StartsWith($leoRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "Ordner liegt nicht in $leoRoot : $inner (ausserhalb: -Alleinstehend)" }
+$inner = (Resolve-Path $inner).Path.TrimEnd('\', '/')
+# Trenner \ und / (seit 6.4, Issue #16): Unter macOS galt sonst jeder Ordner als ausserhalb.
+$relUnter = Get-RelativUnter $inner $leoRoot
+if (-not $Alleinstehend -and -not $relUnter) { throw "Ordner liegt nicht in $leoRoot : $inner (ausserhalb: -Alleinstehend)" }
 if (-not (Test-Path (Join-Path $inner '.git'))) { throw "Kein eigenes Git-Repo im Ordner (kein .git): $inner" }
-$rel = if ($Alleinstehend) { '' } else { $inner.Substring($leoRoot.Length + 1).Replace('\', '/') }
+$rel = if ($Alleinstehend) { '' } else { $relUnter }
 
 # Ein globales oder lokales core.hooksPath wuerde .git/hooks uebergehen: dann wirkt der Stub nicht.
 $glob = (git config --global --get core.hooksPath 2>$null)
