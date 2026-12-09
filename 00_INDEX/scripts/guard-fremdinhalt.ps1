@@ -179,11 +179,16 @@ function Get-Rel([string]$n, $k) {
 
 # Liegt der Pfad in einem eingehaengten Repo (Ordner mit eigenem .git unterhalb des Repos)?
 function Test-Eingehaengt([string]$n, $k) {
-    $d = Split-Path -Parent $n
+    # GetDirectoryName und Verkettung statt Split-Path und Join-Path (seit 6.5): Beide lesen "a::b" auf macOS als
+    # Anbieter-Pfad und brechen ab; die Sperre liess dann durch, und eine Datei "x::y.md" in einem eingehaengten Repo
+    # galt nicht als fremd. Split-Path bleibt der Rueckfall, wo GetDirectoryName unter Windows PowerShell 5.1 ein
+    # Zeichen ablehnt.
+    $eltern = { param($p) try { [IO.Path]::GetDirectoryName($p) } catch { Split-Path -Parent $p } }
+    $d = & $eltern $n
     $i = 0
     while ($d -and (Test-Unter $d $k.repo) -and $d -ne $k.repo -and $i -lt 40) {
-        if (Test-Path -LiteralPath (Join-Path $d '.git')) { return $true }
-        $d = Split-Path -Parent $d; $i++
+        if (Test-Path -LiteralPath ($d + [IO.Path]::DirectorySeparatorChar + '.git')) { return $true }
+        $d = & $eltern $d; $i++
     }
     return $false
 }
