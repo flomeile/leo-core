@@ -477,6 +477,30 @@ function Get-FreigabeBefehl([string]$ziel, $ab, [string]$schalter = '') {
     return $s
 }
 
+# Beispielpfad fuer die Befehlshilfe von freigeben.ps1 (seit 6.5, Mac-Test von 6.4): auf macOS und Linux zeigte sie
+# vorher einen Windows-Pfad.
+function Get-BeispielPfad([bool]$win = $isWindowsHost) {
+    if ($win) { return 'C:\Pfad\zum\Ordner' }
+    return '~/Pfad/zum/Ordner'
+}
+
+# Committet eine Listendatei im Repo (freigeben.ps1). Rueckgabe: 'committet', 'unveraendert' (die Datei steht wie im
+# letzten Commit, etwa nach Eintragen und Zuruecknehmen eines nie committeten Eintrags) oder 'fehler'. Seit 6.5 (Mac-Test
+# von 6.4): Vorher meldete freigeben.ps1 im Fall 'unveraendert' einen Git-Fehler, weil git commit ohne Aenderung mit
+# Exit 1 endet.
+function Invoke-ListenCommit([string]$repoPfad, [string]$rel) {
+    $alt = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & git -C $repoPfad add -- $rel 2>&1 | Out-Null
+        & git -C $repoPfad diff --cached --quiet -- $rel 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { return 'unveraendert' }
+        & git -C $repoPfad commit -q -m "Freigaben geaendert mit freigeben.ps1" -- $rel 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { return 'committet' }
+        return 'fehler'
+    } finally { $ErrorActionPreference = $alt }
+}
+
 function Get-ZonenText($ab) {
     return "im eigenen Repo (" + $ab.repo + "), in den Ordnern '" + $ab.name + " Archiv' und '" + $ab.name + " Artifacts' daneben und im Scratchpad"
 }

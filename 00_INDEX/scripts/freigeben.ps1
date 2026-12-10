@@ -72,12 +72,11 @@ function Uebernimm-Listen {
 function Commit-Liste([string]$datei) {
     if (-not (Test-PathWithin $datei $ab.repo) -or -not (Test-Path -LiteralPath (Join-Path $ab.repo '.git'))) { return }
     $rel = (Normalize-AbsolutePath $datei).Substring($ab.repo.Length).TrimStart($pathSeparators) -replace '\\', '/'
-    $ErrorActionPreference = 'Continue'
-    & git -C $ab.repo add -- $rel 2>&1 | Out-Null
-    & git -C $ab.repo commit -q -m "Freigaben geaendert mit freigeben.ps1" -- $rel 2>&1 | Out-Null
-    if ($LASTEXITCODE -eq 0) { "Mit Git committet." }
-    else { "Nicht committet (Git meldet einen Fehler); die Aenderung wirkt trotzdem. Dein Agent nimmt sie beim naechsten Commit mit." }
-    $ErrorActionPreference = 'Stop'
+    switch (Invoke-ListenCommit $ab.repo $rel) {
+        'committet'    { "Mit Git committet." }
+        'unveraendert' { "Nichts zu committen: Die Liste steht wieder wie im letzten Commit." }
+        default        { "Nicht committet (Git meldet einen Fehler); die Aenderung wirkt trotzdem. Dein Agent nimmt sie beim naechsten Commit mit." }
+    }
 }
 
 if ($Werkzeug) {
@@ -174,7 +173,7 @@ function Zeige-Stand {
     "Alles andere auf diesem Rechner ist fuer den Agenten zu. Zugangsdaten bleiben immer zu."
     ""
     "Befehle (in deinem eigenen PowerShell-Fenster):"
-    "  Freigeben:            " + (Get-FreigabeBefehl 'C:\Pfad\zum\Ordner' $ab) + "   (fragt nach der Stufe)"
+    "  Freigeben:            " + (Get-FreigabeBefehl (Get-BeispielPfad) $ab) + "   (fragt nach der Stufe)"
     "  Zuruecknehmen:        dasselbe mit -Entziehen"
     "  Unterordner sperren:  dasselbe mit -Sperren, aufheben mit -Entsperren"
     ""

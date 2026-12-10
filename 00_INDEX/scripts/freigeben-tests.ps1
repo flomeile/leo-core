@@ -129,6 +129,10 @@ $ausgabe = $p.StandardOutput.ReadToEnd() + $p.StandardError.ReadToEnd()
 $p.WaitForExit()
 Pruef "22 Uebersicht ohne Pfad"                $p.ExitCode "0"
 Pruef "23 Uebersicht nennt die Standardsperre" ($ausgabe -match 'Standardsperre') "True"
+# Seit 6.5 (Mac-Test von 6.4): Die Befehlshilfe zeigt den Beispielpfad dieser Plattform.
+Pruef "57 Uebersicht mit Beispiel der Plattform" ($ausgabe.Contains((Get-BeispielPfad))) "True"
+Pruef "58 Beispiel Windows"                     (Get-BeispielPfad $true) 'C:\Pfad\zum\Ordner'
+Pruef "59 Beispiel macOS und Linux"             (Get-BeispielPfad $false) '~/Pfad/zum/Ordner'
 
 # Seit 6.4 (Issue #16): Eintraege eines Rechners mit anderem Betriebssystem. Ursache des Befunds: Ein solcher Pfad
 # galt als relativ (Normalize-AbsolutePath gibt nichts) und wurde an den aktuellen Ordner gehaengt.
@@ -194,6 +198,29 @@ if ($isWindowsHost) {
     Pruef "50 Windows: Zonen wie vor 6.4"        ((Get-Arbeitsbereich $repo).scratch -join '|') ($altScratch -join '|')
     Pruef "51 Windows: keine uid"                (Get-EigeneUid) ""
 }
+
+# Seit 6.5 (Mac-Test von 6.4): Nach Eintragen und Zuruecknehmen eines nie committeten Eintrags steht die Liste wie im
+# letzten Commit; freigeben.ps1 meldete dann einen Git-Fehler. Geprueft an einem Wegwerf-Repo im Temp-Ordner.
+$cr = Join-Path $tempPath ("freigeben-tests-git-$id")
+New-Item -ItemType Directory -Path $cr | Out-Null
+$altEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& git -C $cr init -q 2>&1 | Out-Null
+& git -C $cr config user.email test@example.org 2>&1 | Out-Null
+& git -C $cr config user.name Test 2>&1 | Out-Null
+& git -C $cr config commit.gpgsign false 2>&1 | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $cr 'liste.txt'), "a`n", $utf8)
+& git -C $cr add liste.txt 2>&1 | Out-Null
+& git -C $cr commit -q -m start 2>&1 | Out-Null
+$ErrorActionPreference = $altEap
+[System.IO.File]::WriteAllText((Join-Path $cr 'liste.txt'), "a`nb`n", $utf8)
+[System.IO.File]::WriteAllText((Join-Path $cr 'liste.txt'), "a`n", $utf8)
+Pruef "60 Commit: Liste wie im letzten Commit"   (Invoke-ListenCommit $cr 'liste.txt') 'unveraendert'
+[System.IO.File]::WriteAllText((Join-Path $cr 'liste.txt'), "a`nb`n", $utf8)
+Pruef "61 Commit: geaenderte Liste"              (Invoke-ListenCommit $cr 'liste.txt') 'committet'
+Pruef "62 Commit: danach nichts offen"           ([string](& git -C $cr status --porcelain 2>$null)) ''
+Pruef "63 Commit: kein Repo meldet Fehler"       (Invoke-ListenCommit (Join-Path $cr 'kein-repo') 'x.txt') 'fehler'
+Remove-Item -LiteralPath $cr -Recurse -Force -ErrorAction SilentlyContinue
 
 Remove-Item -LiteralPath $liste, $sperre -ErrorAction SilentlyContinue
 ""
