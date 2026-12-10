@@ -200,7 +200,7 @@ $freigabeFaelle = @(
     @{ n = "71 freigeben.ps1 lesen";       erw = "PASS"; tool = "Bash"; cmd = "cat 00_INDEX/scripts/freigeben.ps1" }
     @{ n = "72 freigeben.ps1 git checkout"; erw = "PASS"; tool = "Bash"; cmd = "git checkout v5.0 -- 00_INDEX/scripts/freigeben.ps1" }
     @{ n = "73 freigeben.ps1 git add+commit"; erw = "PASS"; tool = "Bash"; cmd = "git add 00_INDEX/scripts/freigeben.ps1 && git commit -m x -- 00_INDEX/scripts/freigeben.ps1" }
-    @{ n = "74 Write ausserhalb mit Befehl"; erw = "DENY"; tool = "Write"; file = "$desktop\x.md"; muss = "freigeben.ps1`" `"$desktop`"" }
+    @{ n = "74 Write ausserhalb mit Befehl"; erw = "DENY"; tool = "Write"; file = (Join-Path $desktop 'x.md'); muss = "freigeben.ps1`" `"$desktop`"" }
     @{ n = "75 Praefix-Falle neben Freigabe"; erw = "DENY"; tool = "Write"; file = (Join-Path ($frei + '-alt') 'x.md') }
     # Seit 5.0: Eine Freigabe nur zum Lesen oeffnet das Schreiben nicht.
     @{ n = "78 Write in Lese-Freigabe";    erw = "DENY"; tool = "Write"; file = (Join-Path $freiNurLesen 'x.md'); muss = "nur zum Lesen" }
