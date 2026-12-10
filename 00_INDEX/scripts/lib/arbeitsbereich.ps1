@@ -196,11 +196,12 @@ function Expand-BekannteVariablen([string]$cmd) {
 # Elternsegmenten (..), aufgeloest gegen das Arbeitsverzeichnis.
 function Get-AbsolutePfade([string]$cmdN, [string]$cwd) {
     $found = @()
+    $ganzZitiert = @()   # Bereiche (Anfang, Ende) der zitierten Pfade, die als Ganzes geprueft sind (seit 6.5)
     # Erster Durchgang: Pfade in Anfuehrungszeichen, als GANZES geprueft, sonst zerfaellt ein
     # Pfad mit Leerzeichen am ersten Leerzeichen.
     foreach ($m in [regex]::Matches($cmdN, $quotedPattern)) {
         $inhalt = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
-        if (Normalize-AbsolutePath $inhalt) { $found += $inhalt }
+        if (Normalize-AbsolutePath $inhalt) { $found += $inhalt; $ganzZitiert += , @($m.Index, ($m.Index + $m.Length)) }
         elseif ($inhalt -match $parentPattern -and $inhalt -notmatch '^[A-Za-z][A-Za-z0-9+.-]*://') {
             $aufgeloest = Resolve-TargetPath $inhalt $cwd
             if ($aufgeloest) { $found += $aufgeloest }
@@ -220,7 +221,20 @@ function Get-AbsolutePfade([string]$cmdN, [string]$cwd) {
         @('(?<![A-Za-z0-9:/.])/(?!/)[^"''`;,|)\s]+')
     }
     foreach ($rx in $pathRegexes) {
-        foreach ($m in [regex]::Matches($cmdN, $rx)) { $found += $m.Value }
+        foreach ($m in [regex]::Matches($cmdN, $rx)) {
+            # Seit 6.5 (Mac-Test von 6.4, Fall 55): Beginnt ein Treffer direkt hinter einem Buchstaben ausserhalb von A-Z
+            # (Umlaut) und liegt er in einem zitierten Pfad, den der erste Durchgang schon als Ganzes geprueft hat, ist er
+            # nur ein Stueck davon: In "/Users/x/Projekte <Umlaut>/Verein/a b.md" galt sonst "/Verein/a" als eigener Pfad,
+            # und Schreiben in eine Freigabe mit Umlaut wurde gesperrt. Nur diese Stuecke fallen weg; ein Treffer
+            # unquotiert oder in einem zitierten Text, der selbst kein Pfad ist (sh -c "cd ..."), zaehlt weiter wie bisher.
+            # Ein Stueck mit ".." bleibt: "Ae/../../x" kann aus dem Arbeitsverzeichnis herausfuehren.
+            if (-not $isWindowsHost -and $m.Index -gt 0 -and [string]$cmdN[$m.Index - 1] -match '[\p{L}\p{M}\p{N}]' -and $m.Value -notmatch $parentPattern) {
+                $innen = $false
+                foreach ($z in $ganzZitiert) { if ($m.Index -ge $z[0] -and ($m.Index + $m.Length) -le $z[1]) { $innen = $true; break } }
+                if ($innen) { continue }
+            }
+            $found += $m.Value
+        }
     }
     # Unquotierte relative Pfade mit Elternsegmenten. Zitierte Argumente wurden oben als Ganzes
     # geprueft und duerfen hier nicht nochmals am Leerzeichen zerfallen. URLs bleiben frei.
@@ -447,7 +461,10 @@ function Get-FreigabeZiel([string]$p) {
         elseif (-not (Test-Path -LiteralPath $n -PathType Container) -and [System.IO.Path]::GetExtension($n)) { $istDatei = $true }
     } catch { }
     if ($istDatei) {
-        $eltern = Split-Path -Parent $n
+        # GetDirectoryName statt Split-Path (seit 6.5, Mac-Test von 6.4): Split-Path liest "datei::$DATA" auf macOS und
+        # Linux als Anbieter-Pfad und bricht mit "Cannot find a provider" ab, statt den Sperrhinweis zu liefern.
+        $eltern = $null
+        try { $eltern = [System.IO.Path]::GetDirectoryName($n) } catch { $eltern = Split-Path -Parent $n }
         if ($eltern -and -not (Test-ZuWeit $eltern)) { $ziel = $eltern }
     }
     return $ziel
@@ -458,6 +475,30 @@ function Get-FreigabeBefehl([string]$ziel, $ab, [string]$schalter = '') {
     $s = $exe + ' "' + $ab.freigebenSkript + '" "' + $ziel + '"'
     if ($schalter) { $s += ' -' + $schalter }
     return $s
+}
+
+# Beispielpfad fuer die Befehlshilfe von freigeben.ps1 (seit 6.5, Mac-Test von 6.4): auf macOS und Linux zeigte sie
+# vorher einen Windows-Pfad.
+function Get-BeispielPfad([bool]$win = $isWindowsHost) {
+    if ($win) { return 'C:\Pfad\zum\Ordner' }
+    return '~/Pfad/zum/Ordner'
+}
+
+# Committet eine Listendatei im Repo (freigeben.ps1). Rueckgabe: 'committet', 'unveraendert' (die Datei steht wie im
+# letzten Commit, etwa nach Eintragen und Zuruecknehmen eines nie committeten Eintrags) oder 'fehler'. Seit 6.5 (Mac-Test
+# von 6.4): Vorher meldete freigeben.ps1 im Fall 'unveraendert' einen Git-Fehler, weil git commit ohne Aenderung mit
+# Exit 1 endet.
+function Invoke-ListenCommit([string]$repoPfad, [string]$rel) {
+    $alt = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & git -C $repoPfad add -- $rel 2>&1 | Out-Null
+        & git -C $repoPfad diff --cached --quiet -- $rel 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { return 'unveraendert' }
+        & git -C $repoPfad commit -q -m "Freigaben geaendert mit freigeben.ps1" -- $rel 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { return 'committet' }
+        return 'fehler'
+    } finally { $ErrorActionPreference = $alt }
 }
 
 function Get-ZonenText($ab) {

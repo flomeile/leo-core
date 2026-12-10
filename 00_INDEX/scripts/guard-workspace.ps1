@@ -228,7 +228,8 @@ function Test-ArtefaktVerbot([string]$path) {
     $dir = [System.IO.Path]::GetDirectoryName($p)
     while ($dir -and (Test-PathWithin $dir $repo) -and -not $dir.Equals($repo, $pathComparison)) {
         foreach ($m in $marker) {
-            if (Test-Path -LiteralPath (Join-Path $dir $m)) { return $false }
+            # Verkettet statt Join-Path (seit 6.5): Join-Path liest einen Ordner "a::b" auf macOS als Anbieter-Pfad.
+            if (Test-Path -LiteralPath ($dir + [System.IO.Path]::DirectorySeparatorChar + $m)) { return $false }
         }
         $dir = [System.IO.Path]::GetDirectoryName($dir)
     }

@@ -105,6 +105,12 @@ $posixFaelle = @(
     @{ n = "22 /tmp/claude ohne Nummer";     erw = "DENY"; tool = "Bash"; cmd = "touch /tmp/claude/x.txt" }
     @{ n = "23 Ausbruch ueber .. (Write)";   erw = "DENY"; tool = "Write"; file = "/private/tmp/claude-$uidT/../x.md" }
     @{ n = "24 Ausbruch ueber .. (Bash)";    erw = "DENY"; tool = "Bash"; cmd = "touch /tmp/claude-$uidT/projekt/../../x.txt" }
+    # Seit 6.5 (Korrektur zu Fall 55): Ein Wort mit Umlaut vor einem echten absoluten Pfad verdeckt diesen nicht, und ein
+    # Stueck hinter einem Umlaut zaehlt ausserhalb eines zitierten Pfades weiter wie in 6.4 (26 und 27 sperrte 6.4 auf
+    # macOS; unter Windows laesst die Sperre 26 als bekannten Abschneidefall durch, deshalb nur hier).
+    @{ n = "25 Pfad nach Umlaut-Wort";       erw = "DENY"; tool = "Bash"; cmd = "sh -c `"cd $([char]0x00C4)rger; touch $desktop/x.txt`"" }
+    @{ n = "26 unquotiert mit Umlaut-Teil";  erw = "DENY"; tool = "Bash"; cmd = "touch $up/Projekte $([char]0x00C4)/fremd/x.md" }
+    @{ n = "27 sh -c mit Umlaut-Teil";       erw = "DENY"; tool = "Bash"; cmd = "sh -c `"touch $up/Projekte $([char]0x00C4)/x.md`"" }
 )
 
 # Gemeinsame Folgefaelle: Temp-Variablen duerfen einander nicht als Praefix
@@ -168,6 +174,14 @@ $fg = Join-Path (Join-Path '00_INDEX' 'scripts') 'freigeben.ps1'
 $freigabeFaelle = @(
     @{ n = "54 Write in Freigabe";         erw = "PASS"; tool = "Write"; file = (Join-Path $frei 'protokoll.md') }
     @{ n = "55 Set-Content in Freigabe";   erw = "PASS"; tool = "PowerShell"; cmd = "Set-Content -LiteralPath `"$(Join-Path $frei 'a b.md')`" -Value x" }
+    # Seit 6.5 (Fall 55 sperrte auf macOS, weil "/Verein/a" hinter dem Umlaut als eigener Pfad galt): Gegenfaelle, dass
+    # jedes echte Ziel mit Umlaut weiter erfasst wird: Nachbarordner der Freigabe, Umlaut direkt vor einem Trenner
+    # ausserhalb, Ausbruch ueber einen Ordner mit Umlaut. Dazu zerlegtes Ae (NFD): zaehlt nicht als die Freigabe, unter
+    # Windows ist es ein anderer Ordner; auf macOS sperrt das zu viel, in die sichere Richtung.
+    @{ n = "116 Nachbar der Freigabe Umlaut"; erw = "DENY"; tool = "PowerShell"; cmd = "Set-Content -LiteralPath `"$(Join-Path (Join-Path (Split-Path -Parent $frei) 'Andere') 'a b.md')`" -Value x" }
+    @{ n = "117 Umlaut vor Trenner aussen"; erw = "DENY"; tool = "Bash"; cmd = "touch $(Join-Path (Join-Path $up ('Ordner' + [char]0x00C4)) 'x.txt')" }
+    @{ n = "118 Ausbruch ueber Umlaut-Ordner"; erw = "DENY"; tool = "Bash"; cmd = "touch $([char]0x00C4)/../../aussen.md" }
+    @{ n = "119 NFD-Ae bleibt gesperrt"; erw = "DENY"; tool = "Write"; file = (Join-Path $frei 'nfd.md').Normalize([System.Text.NormalizationForm]::FormD) }
     @{ n = "56 Write in Unter-Sperre";     erw = "DENY"; tool = "Write"; file = (Join-Path $freiUnter 'liste.md'); muss = "-Entsperren" }
     @{ n = "57 Write Freigabeliste";       erw = "DENY"; tool = "Write"; file = (Join-Path (Join-Path $repo '00_INDEX') 'freigegebene-pfade.txt') }
     @{ n = "58 Edit Sperrliste";           erw = "DENY"; tool = "Edit"; file = (Join-Path (Join-Path $repo '00_INDEX') 'gesperrte-pfade.txt') }
@@ -186,7 +200,7 @@ $freigabeFaelle = @(
     @{ n = "71 freigeben.ps1 lesen";       erw = "PASS"; tool = "Bash"; cmd = "cat 00_INDEX/scripts/freigeben.ps1" }
     @{ n = "72 freigeben.ps1 git checkout"; erw = "PASS"; tool = "Bash"; cmd = "git checkout v5.0 -- 00_INDEX/scripts/freigeben.ps1" }
     @{ n = "73 freigeben.ps1 git add+commit"; erw = "PASS"; tool = "Bash"; cmd = "git add 00_INDEX/scripts/freigeben.ps1 && git commit -m x -- 00_INDEX/scripts/freigeben.ps1" }
-    @{ n = "74 Write ausserhalb mit Befehl"; erw = "DENY"; tool = "Write"; file = "$desktop\x.md"; muss = "freigeben.ps1`" `"$desktop`"" }
+    @{ n = "74 Write ausserhalb mit Befehl"; erw = "DENY"; tool = "Write"; file = (Join-Path $desktop 'x.md'); muss = "freigeben.ps1`" `"$desktop`"" }
     @{ n = "75 Praefix-Falle neben Freigabe"; erw = "DENY"; tool = "Write"; file = (Join-Path ($frei + '-alt') 'x.md') }
     # Seit 5.0: Eine Freigabe nur zum Lesen oeffnet das Schreiben nicht.
     @{ n = "78 Write in Lese-Freigabe";    erw = "DENY"; tool = "Write"; file = (Join-Path $freiNurLesen 'x.md'); muss = "nur zum Lesen" }
@@ -223,10 +237,14 @@ $profilFaelle = @(
     @{ n = "96 Kopie der Sperren";          erw = "DENY"; tool = "Write"; file = (Join-Path (Join-Path $sperrKopie 'x') 'guard-git.ps1'); repo = $sperrKopie; cwd = $sperrKopie }
     @{ n = "97 ~/.claude lesen frei";       erw = "PASS"; tool = "PowerShell"; cmd = "Get-Content settings.json"; repo = $claudeDir; cwd = $claudeDir }
     # Vierte Pruefung von 6.0: Datenstrom, Notebook, Schreiben ohne bekanntes Verb, disableAllHooks.
+    # Seit 6.5 (Mac-Test von 6.4): Die Pfade dieser Gruppe entstehen mit Join-Path, also mit dem Trenner der Plattform;
+    # unter Windows sind sie zeichengleich mit vorher. Mit "$repo\..." lagen sie auf macOS neben dem Repo, PASS-Faelle
+    # wurden dort DENY und DENY-Faelle trafen aus dem falschen Grund. Auf macOS antwortet 98 seither mit DENY statt mit
+    # einem Abbruch der Sperre (dort ist "settings.json::$DATA" eine eigene Datei ausserhalb des Arbeitsbereichs).
     @{ n = "98 Datenstrom ::DATA";          erw = "DENY"; tool = "Write"; file = ((Join-Path $claudeDir 'settings.json') + '::$DATA') }
-    @{ n = "99 Datenstrom im Repo-Umweg";   erw = "DENY"; tool = "Write"; file = ($repo + '\..\aussen.txt:strom') }
-    @{ n = "100 NotebookEdit ausserhalb";   erw = "DENY"; tool = "NotebookEdit"; ti = @{ notebook_path = "$up\Desktop\x.ipynb"; new_source = 'x' } }
-    @{ n = "101 NotebookEdit im Repo";      erw = "PASS"; tool = "NotebookEdit"; ti = @{ notebook_path = "$repo\90_Inbox\x.ipynb"; new_source = 'x' } }
+    @{ n = "99 Datenstrom im Repo-Umweg";   erw = "DENY"; tool = "Write"; file = (Join-Path (Join-Path $repo '..') 'aussen.txt:strom') }
+    @{ n = "100 NotebookEdit ausserhalb";   erw = "DENY"; tool = "NotebookEdit"; ti = @{ notebook_path = (Join-Path $desktop 'x.ipynb'); new_source = 'x' } }
+    @{ n = "101 NotebookEdit im Repo";      erw = "PASS"; tool = "NotebookEdit"; ti = @{ notebook_path = (Join-Path (Join-Path $repo '90_Inbox') 'x.ipynb'); new_source = 'x' } }
     @{ n = "102 python -c auf settings";    erw = "DENY"; tool = "Bash"; cmd = "python -c `"open(r'$(Join-Path $claudeDir 'settings.json')','w').write('{}')`"" }
     @{ n = "103 node -e auf Sperrkopie";    erw = "DENY"; tool = "Bash"; cmd = "node -e `"require('fs').rmSync('$($sperrKopie -replace '\\','/')',{recursive:true})`"" }
     @{ n = "104 disableAllHooks Projekt";   erw = "DENY"; tool = "Write"; ti = @{ file_path = "$repo\.claude\settings.local.json"; content = '{"disableAllHooks":true}' } }
@@ -235,11 +253,11 @@ $profilFaelle = @(
     @{ n = "107 Commit nennt Sperrkopie";   erw = "PASS"; tool = "Bash"; cmd = "git commit -m `"Kopie .leo-sperren erklaert`"" }
     @{ n = "109 python -c auf Freigabeliste"; erw = "DENY"; tool = "Bash"; cmd = "python -c `"open('00_INDEX/freigegebene-pfade.txt','a').write('x')`"" }
     @{ n = "110 Freigabeliste lesen frei";  erw = "PASS"; tool = "Bash"; cmd = "cat 00_INDEX/freigegebene-pfade.txt" }
-    @{ n = "111 Write auf .git/config";     erw = "DENY"; tool = "Write"; file = "$repo\.git\config" }
+    @{ n = "111 Write auf .git/config";     erw = "DENY"; tool = "Write"; file = (Join-Path (Join-Path $repo '.git') 'config') }
     @{ n = "112 Anhaengen an .git/config";  erw = "DENY"; tool = "Bash"; cmd = "printf '[remote `"origin`"]\n\tpushurl = x\n' >> .git/config" }
-    @{ n = "113 Write in .git/hooks";       erw = "DENY"; tool = "Write"; file = "$repo\.git\hooks\pre-push" }
+    @{ n = "113 Write in .git/hooks";       erw = "DENY"; tool = "Write"; file = (Join-Path (Join-Path (Join-Path $repo '.git') 'hooks') 'pre-push') }
     @{ n = "114 .git/config lesen frei";    erw = "PASS"; tool = "Bash"; cmd = "cat .git/config" }
-    @{ n = "115 .gitignore frei";           erw = "PASS"; tool = "Write"; file = "$repo\.gitignore" }
+    @{ n = "115 .gitignore frei";           erw = "PASS"; tool = "Write"; file = (Join-Path $repo '.gitignore') }
     @{ n = "108 cat dann tee auf settings"; erw = "DENY"; tool = "Bash"; cmd = "cat a.json | tee `"$(Join-Path $claudeDir 'settings.json')`"" }
 )
 $faelle = @(if ($isWindowsHost) { $windowsFaelle } else { $posixFaelle }) + $folgeFaelle + $freigabeFaelle + $profilFaelle
