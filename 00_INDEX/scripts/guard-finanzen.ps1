@@ -539,7 +539,7 @@ function Invoke-Audit {
         $vars = [Environment]::GetEnvironmentVariables($bereich)
         foreach ($k in $vars.Keys) {
             if ([string]$k -match '(?i)(token|secret|passw|api_?key|private_?key|access_?key|client_?secret|auth)') {
-                $weg = if ($istWindows) { "[Environment]::SetEnvironmentVariable('" + $k + "', `$null, '" + $bereich + "')" } else { "die Zeile export " + $k + "=... aus der Startdatei der Shell (etwa ~/.zshrc) entfernen" }
+                $weg = if ($istWindows) { "[Environment]::SetEnvironmentVariable('" + $k + "', [NullString]::Value, '" + $bereich + "') (mit `$null leert PowerShell 7 die Variable nur)" } else { "die Zeile export " + $k + "=... aus der Startdatei der Shell (etwa ~/.zshrc) entfernen" }
                 Add-Befund ("umgebung:" + $bereich + ":" + $k) "hoch" ("Moegliches Geheimnis in der Umgebungsvariable " + $k + " (" + $bereich + ")") `
                     "Umgebungsvariablen erbt jeder Prozess, auch jede Shell des Agenten; ein einziger Befehl gibt den Wert aus." `
                     ("Wert in eine Datei verschieben, die nur das Skript liest, und die Variable loeschen: " + $weg)

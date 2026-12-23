@@ -711,7 +711,7 @@ function Get-HaertungsStand([string]$repo, $ort) {
         $kda = Test-Path -LiteralPath $k
         if (-not $qda -and -not $kda) { continue }
         if ($qda -ne $kda) { $ab += $rel; continue }
-        if ((Get-DateiPruefsumme $q) -ne (Get-DateiPruefsumme $k)) { $ab += $rel }
+        if ((Get-InhaltPruefsumme $q) -ne (Get-InhaltPruefsumme $k)) { $ab += $rel }
     }
     return @{ stand = $(if ($ab.Count -eq 0) { 'aktuell' } else { 'veraltet' }); abweichend = $ab }
 }
@@ -722,4 +722,15 @@ function Get-HaertungsStand([string]$repo, $ort) {
 function Get-DateiPruefsumme([string]$p) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try { return [BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($p))) } finally { $sha.Dispose() }
+}
+
+# Dieselbe Pruefsumme, aber CRLF zaehlt wie LF (seit 6.6, Issue #22): sperre-haerten.ps1 schreibt die Schutzkopie aus
+# dem Git-Objekt (LF), im Arbeitsbaum steht unter Windows mit core.autocrlf=true CRLF. Der Vergleich der Rohbytes
+# meldete deshalb jede Sperre direkt nach der Haertung als abweichend, und eine echte Abweichung fiel nicht mehr auf.
+# Latin-1 bildet jedes Byte auf genau ein Zeichen ab, der Rest des Inhalts wird also weiterhin bytegenau verglichen.
+function Get-InhaltPruefsumme([string]$p) {
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString([System.IO.File]::ReadAllBytes($p)).Replace("`r`n", "`n")
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($latin1.GetBytes($text))) } finally { $sha.Dispose() }
 }
