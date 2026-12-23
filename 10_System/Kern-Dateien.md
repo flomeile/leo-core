@@ -2,7 +2,7 @@
 titel: Kern-Dateien
 zweck: Legt fest, welche Dateien zum Grundgerüst gehören und bei einem Update ersetzt werden dürfen, und welche dir gehören
 type: systemdoku
-version: 6.5
+version: 6.6
 stand: 2026-12-01
 ---
 
@@ -110,7 +110,7 @@ Diese Dateien sind Mechanik, tragen aber zwingend etwas von dir. Ein Update darf
 | `.codex\hooks.json` | Hängt dieselben Sperren in Codex ein (seit 3.2). Dein Anteil ist der ausgeschriebene Pfad zu deinem Repo, den ein Update nie durch den Platzhalter zurückersetzt, dazu eigene weitere Hooks |
 | `.github\copilot-instructions.md` | dasselbe |
 | `ANLEITUNG.md` | Nichts, solange du sie nicht ergänzt hast. Wenn doch, gilt sie als deine Datei |
-| `.gitignore` | Deine eigenen Ignore-Zeilen. Neue Zeilen aus dem Grundgerüst werden ergänzt, deine nie entfernt |
+| `.gitignore` | Deine eigenen Ignore-Zeilen. Neue Zeilen aus dem Grundgerüst werden ergänzt, deine nie entfernt (seit 6.6 neu: `.claude/settings.local.json`) |
 | `10_System\Detailregeln aus AGENTS.md.md` | Alle Präzedenzfälle und Langbegründungen darin; das Grundgerüst liefert nur die leere Keimdatei (seit 1.18) |
 | `00_INDEX\scripts\lib\gmail-senden.py` | Der Konfigurationsblock am Anfang zwischen `# --- KONFIGURATION` und `# --- ENDE KONFIGURATION` (dein Name, deine Adressen, Signatur, registrierte Routinen, erlaubte Domains, Wartezeit). Ein Update ersetzt alles ausserhalb des Blocks und lässt den Block stehen (seit 3.4) |
 | `00_INDEX\scripts\lib\mail-sperrbegriffe.txt` | Alles darin: deine Sperrliste für den Mailversand; das Grundgerüst liefert nur die Keimdatei mit Beispielen (seit 3.4) |

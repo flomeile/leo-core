@@ -171,6 +171,22 @@ Pruef "28h Fremd-Modus bei Stop ohne block und Matcher" ([string]($fiStop.Count 
 Pruef "28i Schutzkopie hat Fremd-Modus und Regeln" ((Test-Path -LiteralPath (Join-Path $ort.kopie '00_INDEX/scripts/guard-fremdinhalt.ps1')) -and (Test-Path -LiteralPath (Join-Path $ort.kopie '00_INDEX/scripts/fremdinhalt.json'))) "True"
 $r = Starte $haerten "-Ziel `"$sys`" -Pruefen"
 Pruef "29 Stand aktuell" ($r.out -match 'Stand:\s+aktuell') "True"
+# Seit 6.6 (Issue #22): Andere Zeilenenden sind keine Abweichung, ein anderes Zeichen und ein einzelnes CR schon.
+$zeKopie = Join-Path $ort.kopie '00_INDEX/scripts/guard-git.ps1'
+$zeVorher = [System.IO.File]::ReadAllBytes($zeKopie)
+$zeLatin = [System.Text.Encoding]::GetEncoding(28591)
+$zeLf = $zeLatin.GetString($zeVorher).Replace("`r`n", "`n")
+$zeAnders = if ($zeLatin.GetString($zeVorher).Contains("`r`n")) { $zeLf } else { $zeLf.Replace("`n", "`r`n") }
+[System.IO.File]::WriteAllBytes($zeKopie, $zeLatin.GetBytes($zeAnders))
+$r = Starte $haerten "-Ziel `"$sys`" -Pruefen"
+Pruef "29b Nur andere Zeilenenden: aktuell" ($r.out -match 'Stand:\s+aktuell') "True"
+[System.IO.File]::WriteAllBytes($zeKopie, $zeLatin.GetBytes($zeAnders + '#'))
+$r = Starte $haerten "-Ziel `"$sys`" -Pruefen"
+Pruef "29c Ein Zeichen mehr: veraltet, Datei genannt" ($r.out -match 'veraltet' -and $r.out -match 'guard-git') "True"
+[System.IO.File]::WriteAllBytes($zeKopie, $zeLatin.GetBytes($zeLf.Insert(5, "`r")))
+$r = Starte $haerten "-Ziel `"$sys`" -Pruefen"
+Pruef "29d Einzelnes CR im Text: veraltet" ($r.out -match 'veraltet' -and $r.out -match 'guard-git') "True"
+[System.IO.File]::WriteAllBytes($zeKopie, $zeVorher)
 
 # --- Verteiler aus der Schutzkopie ---------------------------------------------------------------
 $verteiler = Join-Path (Join-Path (Join-Path $ort.kopie '00_INDEX') 'scripts') 'leo-hook.ps1'

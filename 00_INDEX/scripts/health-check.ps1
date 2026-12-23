@@ -118,6 +118,15 @@ if (-not (Test-Path (Join-Path $repo ".git"))) {
         }
     }
 
+    # Seit 6.6: Claude Code legt freigegebene Befehle in .claude/settings.local.json ab, samt Token oder Passwort, das
+    # in einem Befehl stand. Eine Ignore-Zeile wirkt nicht mehr, wenn die Datei schon versioniert ist.
+    $lokaleEinstellungen = @(& git -C $repo ls-files -- '.claude/settings.local.json' 2>$null)
+    if ($lokaleEinstellungen.Count -gt 0) {
+        Add-Check "WARN" $cat ".claude/settings.local.json ist versioniert. Die Datei traegt freigegebene Befehle und damit moeglicherweise Zugangsdaten. Aus Git nehmen, die Datei bleibt auf dem Rechner: git rm --cached -- .claude/settings.local.json, dann committen. Stand ein Geheimnis darin, bleibt es in der Historie: beim Anbieter erneuern."
+    } else {
+        Add-Check "OK" $cat ".claude/settings.local.json ist nicht versioniert."
+    }
+
     $null = & git -C $repo fetch --quiet 2>&1
     if ($LASTEXITCODE -ne 0) {
         Add-Check "INFO" $cat "git fetch fehlgeschlagen (evtl. offline) - Vergleich mit origin/main uebersprungen."
@@ -418,6 +427,23 @@ function Test-NurStatusfelder([string]$hash, [string]$pfad) {
     return $true
 }
 
+# Ein Commit, der an einer Datei nur den Inhalt eines AUTO-Blocks geaendert hat, ist ebenfalls keine inhaltliche
+# Aenderung (seit 6.6): Der Index-Lauf schreibt solche Bloecke neu, und die Datei stand danach dauerhaft als Drift da.
+# Verglichen wird die Datei vor und nach dem Commit ohne ihre Bloecke. Fehlt eine der beiden Fassungen (erster Commit,
+# Umbenennung) oder traegt die Datei keinen Block, gilt die Aenderung als inhaltlich.
+function Test-NurAutoBlock([string]$hash, [string]$pfad) {
+    $relPfad = $pfad.Substring($repo.Length + 1).Replace('\', '/')
+    $neu = & git -C $repo show "${hash}:$relPfad" 2>$null
+    if ($LASTEXITCODE -ne 0) { return $false }
+    $alt = & git -C $repo show "${hash}^:$relPfad" 2>$null
+    if ($LASTEXITCODE -ne 0) { return $false }
+    $muster = '(?s)<!-- AUTO:([A-Z0-9_-]+):BEGIN -->.*?<!-- AUTO:\1:END -->'
+    $neuText = $neu -join "`n"
+    $neuOhne = [regex]::Replace($neuText, $muster, '')
+    if ($neuOhne -ceq $neuText) { return $false }
+    return ($neuOhne -ceq [regex]::Replace(($alt -join "`n"), $muster, ''))
+}
+
 # Rein mechanische Commits, die den Inhalt einer Datei NICHT veraendert haben und
 # deshalb bei der Drift-Berechnung uebersprungen werden. Hintergrund: Ein Massenlauf
 # ueber viele Dateien (z.B. eine Umstellung der Linkschreibweise) aendert keine
@@ -478,7 +504,7 @@ Get-ChildItem -Path $repo -Recurse -Filter "*.md" -File | Where-Object { $_.Name
                 # git show aufgerufen: Die teurere Pruefung trifft nur Kandidaten.
                 if ("$($parts[1])" -match '^\d{4}-\d{2}-\d{2}$') {
                     $kandidat = [datetime]::ParseExact($parts[1], "yyyy-MM-dd", $null)
-                    if ((New-TimeSpan -Start $d -End $kandidat).Days -gt 7 -and (Test-NurStatusfelder $parts[0] $_.FullName)) { continue }
+                    if ((New-TimeSpan -Start $d -End $kandidat).Days -gt 7 -and ((Test-NurStatusfelder $parts[0] $_.FullName) -or (Test-NurAutoBlock $parts[0] $_.FullName))) { continue }
                 }
                 $gitDateRaw = $parts[1]
                 break
