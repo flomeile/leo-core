@@ -2,8 +2,8 @@
 titel: AGENTS.md (Master-Anweisung)
 zweck: Herstellerneutrale, zentrale Anweisung für jedes LLM, das auf diesem Repo arbeitet
 type: master-regeln
-version: 6.4
-letzte_aenderung: 2026-12-08
+version: 6.5
+letzte_aenderung: 2026-12-09
 ---
 
 # AGENTS.md: Master-Anweisung für Leo

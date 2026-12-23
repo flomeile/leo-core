@@ -25,6 +25,8 @@ $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 # auf macOS und Linux LF, sonst erschienen alle erzeugten Dateien nach jedem Lauf als vollstaendig geaendert.
 if (-not $Plattform) { $Plattform = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') { 'windows' } else { 'posix' } }
 $nl = if ($Plattform -eq 'windows') { "`r`n" } else { "`n" }
+# Ordner im Baum enden mit dem Trenner der Plattform (seit 6.5, Mac-Test von 6.4): vorher stand auch auf macOS "\" am Ende.
+$trenner = if ($Plattform -eq 'windows') { '\' } else { '/' }
 # .claude ist Harness-Territorium, kein Wissen: Konfiguration und vor allem
 # .claude\worktrees\ (vollstaendige Zweitkopien des Repos aus Parallel-Sessions).
 # Git ignoriert diese Kopien via .git\info\exclude, das Skript laeuft aber ueber
@@ -75,9 +77,9 @@ function Add-FileTree {
     $dirs = Get-ChildItem -Path $dirPath -Directory | Where-Object { $excludeDirs -notcontains $_.Name } | Sort-Object Name
     foreach ($d in $dirs) {
         if ($EingehaengteOrdner -contains $d.FullName) {
-            $out.Add("$indent- $($d.Name)\  [eingehaengtes Repo $(Get-EingehaengtQuelle $d.FullName): Wissen anderer, Einstieg README.md und AGENTS.md darin]")
+            $out.Add("$indent- $($d.Name)$trenner  [eingehaengtes Repo $(Get-EingehaengtQuelle $d.FullName): Wissen anderer, Einstieg README.md und AGENTS.md darin]")
         } else {
-            $out.Add("$indent- $($d.Name)\")
+            $out.Add("$indent- $($d.Name)$trenner")
         }
         Add-FileTree -dirPath $d.FullName -depth ($depth + 1) -out $out -withMeta $withMeta
     }
@@ -90,12 +92,12 @@ function Add-DirTree {
     foreach ($d in $dirs) {
         $indent = "  " * $depth
         if ($EingehaengteOrdner -contains $d.FullName) {
-            $n = @(Get-ChildItem -Path $d.FullName -Recurse -File -Filter "*.md" | Where-Object { $_.FullName -notmatch '\\\.git\\' }).Count
-            $out.Add("$indent- $($d.Name)\  ($n Dateien, eingehaengtes Repo $(Get-EingehaengtQuelle $d.FullName): Wissen anderer, Einstieg README.md und AGENTS.md darin)")
+            $n = @(Get-ChildItem -Path $d.FullName -Recurse -File -Filter "*.md" | Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' }).Count
+            $out.Add("$indent- $($d.Name)$trenner  ($n Dateien, eingehaengtes Repo $(Get-EingehaengtQuelle $d.FullName): Wissen anderer, Einstieg README.md und AGENTS.md darin)")
             continue
         }
         $count = @(Get-ChildItem -Path $d.FullName -Recurse -File -Filter "*.md" | Where-Object { $metaNames -notcontains $_.Name -and -not (Test-EingehaengtPfad $_.FullName) }).Count
-        $out.Add("$indent- $($d.Name)\  ($count Dateien)")
+        $out.Add("$indent- $($d.Name)$trenner  ($count Dateien)")
         Add-DirTree -dirPath $d.FullName -depth ($depth + 1) -out $out
     }
 }
@@ -134,7 +136,7 @@ function Set-AutoBlock([string]$file, [string]$blockName, [string[]]$bodyLines) 
 # --- 1) INDEX-Geruest.md -----------------------------------------------------
 
 $allFiles = @(Get-ChildItem -Path $repo -Recurse -File -Filter "*.md" |
-    Where-Object { $_.FullName -notmatch "\\\.(git|obsidian|claude)\\" -and $metaNames -notcontains $_.Name })
+    Where-Object { $_.FullName -notmatch "[\\/]\.(git|obsidian|claude)[\\/]" -and $metaNames -notcontains $_.Name })
 
 $g = New-Object System.Collections.Generic.List[string]
 $g.Add("---")

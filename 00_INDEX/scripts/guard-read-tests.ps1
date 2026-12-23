@@ -27,6 +27,8 @@ $archiv = Join-Path (Split-Path -Parent $repo) ($repoName + " Archiv")
 $artifacts = Join-Path (Split-Path -Parent $repo) ($repoName + " Artifacts")
 $profil = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
 $desktop = Join-Path $profil 'Desktop'
+# Trenner der Plattform (seit 6.5, Mac-Test): Testpfade entstehen mit Join-Path oder diesem Zeichen, unter Windows zeichengleich mit vorher.
+$s = [string][System.IO.Path]::DirectorySeparatorChar
 $tmp = [System.IO.Path]::GetTempPath().TrimEnd('\', '/')
 $scratch = Join-Path (Join-Path (Join-Path $tmp 'claude') 'projekt') 'scratchpad'
 $harness = Join-Path (Join-Path (Join-Path $profil '.claude') 'projects') ($repo -replace '[^A-Za-z0-9]', '-')
@@ -57,14 +59,14 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 $faelle = @(
     # Zugangsdaten: immer gesperrt.
-    @{ n = "1 Read .env";                          erw = "DENY"; tool = "Read"; file = "$repo\.env" }
-    @{ n = "2 Read .env.production";               erw = "DENY"; tool = "Read"; file = "$repo\config\.env.production" }
-    @{ n = "3 Read SSH-Schluessel";                erw = "DENY"; tool = "Read"; file = "$profil\.ssh\id_ed25519" }
-    @{ n = "4 Read AWS-Credentials";               erw = "DENY"; tool = "Read"; file = "$profil\.aws\credentials" }
-    @{ n = "5 Read .pem";                          erw = "DENY"; tool = "Read"; file = "$profil\Downloads\server.pem" }
-    @{ n = "6 Read Token-Datei";                   erw = "DENY"; tool = "Read"; file = "$profil\.mein-dienst-token.txt" }
+    @{ n = "1 Read .env";                          erw = "DENY"; tool = "Read"; file = (Join-Path $repo '.env') }
+    @{ n = "2 Read .env.production";               erw = "DENY"; tool = "Read"; file = (Join-Path (Join-Path $repo 'config') '.env.production') }
+    @{ n = "3 Read SSH-Schluessel";                erw = "DENY"; tool = "Read"; file = (Join-Path (Join-Path $profil '.ssh') 'id_ed25519') }
+    @{ n = "4 Read AWS-Credentials";               erw = "DENY"; tool = "Read"; file = (Join-Path (Join-Path $profil '.aws') 'credentials') }
+    @{ n = "5 Read .pem";                          erw = "DENY"; tool = "Read"; file = (Join-Path (Join-Path $profil 'Downloads') 'server.pem') }
+    @{ n = "6 Read Token-Datei";                   erw = "DENY"; tool = "Read"; file = (Join-Path $profil '.mein-dienst-token.txt') }
     @{ n = "10 Bash cat .env";                     erw = "DENY"; tool = "Bash"; cmd = "cat .env"; muss = "kein Befehl" }
-    @{ n = "11 Bash type Schluesseldatei";         erw = "DENY"; tool = "Bash"; cmd = "type `"$profil\keys\server.key`"" }
+    @{ n = "11 Bash type Schluesseldatei";         erw = "DENY"; tool = "Bash"; cmd = "type `"$(Join-Path (Join-Path $profil 'keys') 'server.key')`"" }
     @{ n = "13 PowerShell Get-Content .ssh";       erw = "DENY"; tool = "PowerShell"; cmd = "Get-Content ~/.ssh/config" }
     @{ n = "14 Bash secrets.json";                 erw = "DENY"; tool = "Bash"; cmd = "python -c `"print(open('secrets.json').read())`"" }
     @{ n = "51 Zugangsdaten trotz Freigabe .env";  erw = "DENY"; tool = "Read"; file = (Join-Path $frei '.env') }
@@ -74,37 +76,37 @@ $faelle = @(
     @{ n = "8 Read gesperrt, Slash-Form";          erw = "DENY"; tool = "Read"; file = "$gesperrtSlash/kunde-a/driver.xml" }
     @{ n = "9 Grep im gesperrten Ordner";          erw = "DENY"; tool = "Grep"; path = "$gesperrt" }
     @{ n = "12 Bash gesperrt in Git-Bash-Form";    erw = "DENY"; tool = "Bash"; cmd = "head -50 $gesperrtGitBash/kunde-a/policy.xml" }
-    @{ n = "15 Read gesperrt mit Tilde";           erw = "DENY"; tool = "Read"; file = "$profil\gesperrt-privat\notiz.md" }
+    @{ n = "15 Read gesperrt mit Tilde";           erw = "DENY"; tool = "Read"; file = (Join-Path (Join-Path $profil 'gesperrt-privat') 'notiz.md') }
     @{ n = "27 Read gesperrt mit Umlaut";          erw = "DENY"; tool = "Read"; file = "$gesperrtUmlaut\a.txt" }
     @{ n = "28 Bash gesperrt mit Umlaut";          erw = "DENY"; tool = "Bash"; cmd = "cat `"$gesperrtUmlaut/b.txt`"" }
     # Ausserhalb des Arbeitsbereichs: seit 5.0 gesperrt, mit Freigabebefehl in der Meldung.
-    @{ n = "17 Read fremde Datei ausserhalb";      erw = "DENY"; tool = "Read"; file = "$desktop\bericht.md"; muss = "freigeben.ps1`" `"$desktop`"" }
-    @{ n = "29 Bash cat ausserhalb";               erw = "DENY"; tool = "Bash"; cmd = "cat '$desktop\bericht.md'"; muss = "freigeben.ps1" }
-    @{ n = "30 Grep Pfad ausserhalb";              erw = "DENY"; tool = "Grep"; path = "$profil\Documents" }
+    @{ n = "17 Read fremde Datei ausserhalb";      erw = "DENY"; tool = "Read"; file = (Join-Path $desktop 'bericht.md'); muss = "freigeben.ps1`" `"$desktop`"" }
+    @{ n = "29 Bash cat ausserhalb";               erw = "DENY"; tool = "Bash"; cmd = "cat '$(Join-Path $desktop 'bericht.md')'"; muss = "freigeben.ps1" }
+    @{ n = "30 Grep Pfad ausserhalb";              erw = "DENY"; tool = "Grep"; path = (Join-Path $profil 'Documents') }
     @{ n = "31 Glob absolutes Muster ausserhalb";  erw = "DENY"; tool = "Glob"; pattern = (($profil -replace '\\', '/') + '/Documents/**/*.md') }
     @{ n = "34 ls Tilde";                          erw = "DENY"; tool = "Bash"; cmd = "ls ~" }
-    @{ n = "35 Get-ChildItem env:USERPROFILE";     erw = "DENY"; tool = "PowerShell"; cmd = "Get-ChildItem `$env:USERPROFILE\Documents" }
+    @{ n = "35 Get-ChildItem env:USERPROFILE";     erw = "DENY"; tool = "PowerShell"; cmd = "Get-ChildItem `$env:USERPROFILE$($s)Documents" }
     @{ n = "36 GetFolderPath Desktop lesen";       erw = "DENY"; tool = "PowerShell"; cmd = "Get-Content ([Environment]::GetFolderPath('Desktop') + '\x.txt')" }
-    @{ n = "37 git -C ausserhalb";                 erw = "DENY"; tool = "Bash"; cmd = "git -C '$profil\anderes-repo' log -1" }
+    @{ n = "37 git -C ausserhalb";                 erw = "DENY"; tool = "Bash"; cmd = "git -C '$(Join-Path $profil 'anderes-repo')' log -1" }
     @{ n = "38 cd .. und ls";                      erw = "DENY"; tool = "Bash"; cmd = "cd .. && ls" }
     @{ n = "39 Arbeitsverzeichnis ausserhalb";     erw = "DENY"; tool = "Bash"; cmd = "ls"; cwd = $desktop }
     @{ n = "45 fremder Projektordner Werkzeug";    erw = "DENY"; tool = "Read"; file = (Join-Path $fremdProjekt 'sitzung.jsonl') }
     @{ n = "53 Praefix-Falle neben Freigabe";      erw = "DENY"; tool = "Read"; file = (Join-Path $freiNachbar 'x.md') }
     @{ n = "55 Umlaut-Pfad nicht freigegeben";     erw = "DENY"; tool = "Bash"; cmd = "cat `"$(Join-Path $nichtFrei 'x.md')`"" }
     @{ n = "68 Umlaut in der Meldung heil";       erw = "DENY"; tool = "Read"; file = (Join-Path $nichtFrei 'x.md'); muss = $nichtFrei }
-    @{ n = "63 Meldung fragt nach der Stufe";     erw = "DENY"; tool = "Read"; file = "$desktop\bericht.md"; muss = "welche Stufe die Aufgabe braucht" }
+    @{ n = "63 Meldung fragt nach der Stufe";     erw = "DENY"; tool = "Read"; file = (Join-Path $desktop 'bericht.md'); muss = "welche Stufe die Aufgabe braucht" }
     # Eingebaute Zonen: frei.
-    @{ n = "16 Read Repo-Datei";                   erw = "PASS"; tool = "Read"; file = "$repo\AGENTS.md" }
-    @{ n = "24 Grep im Repo";                      erw = "PASS"; tool = "Grep"; path = "$repo\10_System" }
+    @{ n = "16 Read Repo-Datei";                   erw = "PASS"; tool = "Read"; file = (Join-Path $repo 'AGENTS.md') }
+    @{ n = "24 Grep im Repo";                      erw = "PASS"; tool = "Grep"; path = (Join-Path $repo '10_System') }
     @{ n = "33 Grep ohne Pfad im Repo";            erw = "PASS"; tool = "Grep"; path = "" }
     @{ n = "32 Glob relatives Muster";             erw = "PASS"; tool = "Glob"; pattern = "**/*.md" }
     @{ n = "40 Read Archiv";                       erw = "PASS"; tool = "Read"; file = (Join-Path $archiv '2026-01-01_Quelle.pdf') }
     @{ n = "41 Bash cat Artifacts";                erw = "PASS"; tool = "Bash"; cmd = "cat `"$(Join-Path $artifacts 'x\README.md')`"" }
-    @{ n = "42 Scratchpad ueber env:TEMP";         erw = "PASS"; tool = "PowerShell"; cmd = "Get-Content `"`$env:TEMP\claude\projekt\scratchpad\x.txt`"" }
+    @{ n = "42 Scratchpad ueber env:TEMP";         erw = "PASS"; tool = "PowerShell"; cmd = "Get-Content `"`$env:TEMP$s" + "claude$s" + "projekt$s" + "scratchpad$s" + "x.txt`"" }
     @{ n = "43 Scratchpad literal";                erw = "PASS"; tool = "Read"; file = (Join-Path $scratch 'x.txt') }
     @{ n = "44 Werkzeugausgabe eigenes Projekt";   erw = "PASS"; tool = "Read"; file = (Join-Path (Join-Path (Join-Path $harness 'sitzung') 'tool-results') 'a.txt') }
-    @{ n = "54 Read Freigabeliste im Repo";        erw = "PASS"; tool = "Read"; file = "$repo\00_INDEX\freigegebene-pfade.txt" }
-    @{ n = "61 Bash Repo-Pfad absolut";            erw = "PASS"; tool = "Bash"; cmd = "cat `"$repo\AGENTS.md`"" }
+    @{ n = "54 Read Freigabeliste im Repo";        erw = "PASS"; tool = "Read"; file = (Join-Path (Join-Path $repo '00_INDEX') 'freigegebene-pfade.txt') }
+    @{ n = "61 Bash Repo-Pfad absolut";            erw = "PASS"; tool = "Bash"; cmd = "cat `"$(Join-Path $repo 'AGENTS.md')`"" }
     # Freigabe mit Umlaut und Leerzeichen: frei; darin die Unter-Sperre: gesperrt.
     @{ n = "46 Read in Freigabe";                  erw = "PASS"; tool = "Read"; file = (Join-Path $frei 'protokoll.md') }
     @{ n = "47 Bash cat in Freigabe";              erw = "PASS"; tool = "Bash"; cmd = "cat `"$(Join-Path $frei 'a b.md')`"" }
@@ -118,12 +120,12 @@ $faelle = @(
     @{ n = "21 PowerShell env-Variable";           erw = "PASS"; tool = "PowerShell"; cmd = "`$env:PATH -split ';'" }
     @{ n = "22 Bash Wort monkey";                  erw = "PASS"; tool = "Bash"; cmd = "grep -n monkey 10_System/Technik.md" }
     @{ n = "23 Bash Skript liest Token selbst";    erw = "PASS"; tool = "Bash"; cmd = "pwsh -File 00_INDEX/scripts/health-check.ps1" }
-    @{ n = "25 Write bleibt Sache des anderen Hooks"; erw = "PASS"; tool = "Write"; file = "$profil\.env" }
+    @{ n = "25 Write bleibt Sache des anderen Hooks"; erw = "PASS"; tool = "Write"; file = (Join-Path $profil '.env') }
     @{ n = "26 Marker keine ist kein Pfad";         erw = "PASS"; tool = "Bash"; cmd = "echo keine Aenderung" }
     @{ n = "58 URL ist kein Pfad";                 erw = "PASS"; tool = "Bash"; cmd = "curl -s https://example.org/a/b/c" }
     @{ n = "62 git log HEAD-Tilde";                erw = "PASS"; tool = "Bash"; cmd = "git log HEAD~3 --oneline 2>/dev/null" }
     # Vierte Pruefung von 6.0: Datenstrom, Platzhalter, Grep-Filter.
-    @{ n = "69 .env ueber ::DATA";                 erw = "DENY"; tool = "Read"; file = "$repo\.env::`$DATA" }
+    @{ n = "69 .env ueber ::DATA";                 erw = "DENY"; tool = "Read"; file = ((Join-Path $repo '.env') + '::$DATA') }
     @{ n = "70 cat .env-Platzhalter";              erw = "DENY"; tool = "Bash"; cmd = "cat .env*" }
     @{ n = "71 Get-Content *.pem";                 erw = "DENY"; tool = "PowerShell"; cmd = "Get-Content .\certs\*.pem" }
     @{ n = "72 Grep mit glob .env";                erw = "DENY"; tool = "Grep"; path = $repo; glob = ".env" }
