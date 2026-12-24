@@ -88,6 +88,7 @@ Diese Dateien sind Mechanik. Sie sind bei allen Nutzern identisch und sollen es 
 | `00_INDEX\scripts\weekly-diagnose.ps1` | Unbeaufsichtigte Wochendiagnose; bei jedem Lauf entsteht `10_System\health-check-report.txt`, und diese Berichtsdatei gehört dir (seit 1.19) |
 | `00_INDEX\githooks\pre-commit` | Schutz vor beschädigten Commits und vor Zugangsschlüsseln im Commit |
 | `00_INDEX\scripts\pre-commit-tests.sh` | Regressionsreihe dafür in einem Wegwerf-Repo, 10 Fälle, Aufruf `sh 00_INDEX/scripts/pre-commit-tests.sh` (seit 6.7) |
+| `00_INDEX\scripts\health-check-tests.ps1` | Regressionsreihe für zwei Stellen im Health-Check (Memory-Ordner, Umlaut im Dateinamen), 6 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.7) |
 | `00_INDEX\githooks\pre-push` | Herausgeber-Gate: läuft vor jedem Push ein Prüfskript, wenn `git config leo.releaseGate` gesetzt ist; ohne den Wert tut der Hook nichts (seit 3.7) |
 | `.gitattributes` | Zeilenenden-Behandlung |
 | `README.md` | Was dieses Grundgerüst ist. Beschreibt die Mechanik, nicht dich |
