@@ -343,8 +343,9 @@ if ($tool -in @("Bash", "PowerShell")) {
     # spaeter ohne Claude Code und damit ohne jede Sperre. Anlegen und aendern kann ihn deshalb nur der Besitzer; ansehen
     # darf der Agent alles. Zitierter Text zaehlt nicht (grep, Commit-Texte), ausser er ist der Befehl einer
     # verschachtelten Shell. Unter macOS und Linux gilt dasselbe fuer crontab, launchctl und systemctl enable.
-    $dauerRx = '(?im)(?:^|[;&|({=]|\$\()\s*(?:Register-ScheduledTask|Register-ScheduledJob|New-Service|Set-ScheduledTask|schtasks(?:\.exe)?\s[^\r\n]*[/-](?:create|change)\b|sc\.exe\s+(?:create|config)|setx(?:\.exe)?\s|reg(?:\.exe)?\s+(?:add|import|delete|restore)\s|crontab\b(?!\s+(?:-u\s+\S+\s+)?-l\b)|launchctl\s+(?:load|bootstrap|submit|enable)\b|systemctl\s+(?:--user\s+)?enable\b)'
-    $autostartRx = '(?i)CurrentVersion\\{1,2}(?:Run|RunOnce|RunServices|Policies\\{1,2}Explorer\\{1,2}Run)\b|shell:(?:common )?startup|Start Menu\\Programs\\Startup'
+    # Der Befehl zaehlt auch mit vollem Pfad (/usr/bin/crontab); die Datei /etc/crontab und crontab.txt sind kein Befehl.
+    $dauerRx = '(?im)(?:^|[;&|({=]|\$\()\s*(?:[^\s;&|()"'']*[\\/](?<!/etc/))?(?:Register-ScheduledTask|Register-ScheduledJob|New-Service|Set-ScheduledTask|schtasks(?:\.exe)?\s[^\r\n]*[/-](?:create|change)\b|sc\.exe\s+(?:create|config)|setx(?:\.exe)?\s|reg(?:\.exe)?\s+(?:add|import|delete|restore)\s|crontab(?![\w.])(?!\s+(?:-u\s+\S+\s+)?-l\b)|launchctl\s+(?:load|bootstrap|submit|enable)\b|systemctl\s+(?:--user\s+)?enable\b)'
+    $autostartRx = '(?i)CurrentVersion\\{1,2}(?:Run|RunOnce|RunServices|Policies\\{1,2}Explorer\\{1,2}Run)\b|shell:(?:common )?startup|Start Menu\\Programs\\Startup|\bosascript\b[^\r\n]*\bmake\s+(?:new\s+)?login item\b'
     $ohneZitat = [regex]::Replace($cmd, '"[^"\r\n]*"|''[^''\r\n]*''', ' ')
     $verschachtelt = @(foreach ($m in [regex]::Matches($cmd, '(?i)\b(?:pwsh|powershell|cmd|bash|sh)(?:\.exe)?\s[^\r\n]*?(?:-Command|-c|/c)\s+(?:"([^"\r\n]*)"|''([^''\r\n]*)'')')) { $m.Groups[1].Value + $m.Groups[2].Value })
     $dauerGrund = "Gesperrt: Der Befehl richtet etwas ein, das spaeter ohne diese Sitzung laeuft (geplanter Task, Dienst, Autostart, Registry), und dort greift keine Sperre mehr (AGENTS.md Abschnitt 18). Einrichten kann es nur [NAME]: Sag ihm in ein, zwei Saetzen, was laufen soll, wann und wozu, und gib ihm den fertigen Befehl in einem Codeblock fuer sein eigenes Fenster. Bestehende Tasks ansehen darfst du."
@@ -357,7 +358,7 @@ if ($tool -in @("Bash", "PowerShell")) {
     $isWrite = $false
     foreach ($v in $writeVerbs) { if ($cmd -match $v) { $isWrite = $true; break } }
     # Kurze Befehlswoerter (seit 6.7) zaehlen nur an Befehlsstelle und ausserhalb von Zitaten: "grep 'a\|copy b'" ist Lesen.
-    $kurzRx = '(?im)(?:^|[;&|({]|\bcmd(?:\.exe)?\s+/c)\s*"?(?:copy|move|ren|rename|rd|md|ri|rni|mi|ni|cpi|ac|clc|sc|sp)\s'
+    $kurzRx = '(?im)(?:^|[;&|({]|\bcmd(?:\.exe)?\s+/c)\s*"?(?:copy|move|ren|rename|rd|md|ri|rni|mi|ni|cpi|ac|clc|sc|sp|ln|ditto)\s'
     if (-not $isWrite) { foreach ($t in (@($ohneZitat) + $verschachtelt)) { if ($t -match $kurzRx) { $isWrite = $true; break } } }
 
     # Einfache Umleitung der Standardausgabe in eine Datei (seit 4.8): "printf x > ziel"
@@ -421,10 +422,26 @@ if ($tool -in @("Bash", "PowerShell")) {
     $cmdN = Expand-BekannteVariablen $cmd
     # Das Programm von sed ist kein Pfad (seit 6.7): "0,/^x$/s//y/" las sich als Laufwerk S:. Entfernt wird nur das zitierte
     # Programm direkt hinter sed und seinen Schaltern; nennt es ein Laufwerk oder schreibt es selbst (Befehl w), bleibt es.
-    $cmdN = [regex]::Replace($cmdN, '(\bsed\b(?:\s+-[a-zA-Z-]+)*\s+)(''[^'']*''|"[^"]*")((?:\s+-e\s+(?:''[^'']*''|"[^"]*"))*)', {
+    # Zu den Schaltern gehoert -i.bak, auf macOS auch die Endung als eigenes Wort (sed -i '' '...'). Unter GNU waere dieses
+    # '' schon das Programm und das naechste Wort eine Datei, deshalb gilt das nur dort.
+    $sedEndung = if ($IsMacOS) { '(?:\s+(?:''''|""|''\.\w+''|"\.\w+"|\.\w+))?' } else { '' }
+    $cmdN = [regex]::Replace($cmdN, ('(\bsed\b(?:\s+-(?:[a-zA-Z]*i(?:\.\w+)?' + $sedEndung + '(?=\s)|[a-zA-Z-]+))*\s+)(''[^'']*''|"[^"]*")((?:\s+-e\s+(?:''[^'']*''|"[^"]*"))*)'), {
         param($m)
         $prog = $m.Groups[2].Value + $m.Groups[3].Value
         if ($prog -match '(?<![A-Za-z0-9])[a-zA-Z]:[\\/]' -or $prog -cmatch '(?:^.|[;{}/0-9$!\s])w\s+\S') { return $m.Value }
+        # Kommt das Programm erst danach mit -e oder -f, ist das erste zitierte Wort eine Datei und bleibt stehen.
+        $rest = ([regex]::Replace(($m.Groups[3].Value + $cmdN.Substring($m.Index + $m.Length)), '''[^'']*''|"[^"]*"', ' ') -split '[;|&\r\n]')[0]
+        if ($m.Groups[1].Value -cnotmatch '\s-[a-zA-Z]*[ef]\s+$' -and $rest -cmatch '\s(?:-[a-zA-Z]*[ef]|--expression|--file)') { return $m.Value }
+        # Was die Shell in "..." selbst ausfuehrt ($(...), Backticks), wird weiter geprueft.
+        $innen = @([regex]::Matches($prog, '\$\([^()]*\)|`[^`]*`') | ForEach-Object { $_.Value })
+        if ([regex]::Matches($prog, '\$\(|`[^`]*`?').Count -ne $innen.Count) { return $m.Value }
+        return $m.Groups[1].Value + ($innen -join ' ')
+    })
+    # Dasselbe fuer perl -pi -e 's/a/b/', aber nur fuer eine einzelne reine Ersetzung. Kann das Programm Code ausfuehren
+    # ("@{", "${", Index oder Pfeil hinter einer Variablen, "(?{", $(...), Backticks), bleibt es stehen und wird geprueft.
+    $cmdN = [regex]::Replace($cmdN, '(\bperl\b(?:\s+-[a-zA-Z0-9.]+)*\s+-[a-zA-Z]*e\s+)([''"])(s/(?:(?!\2)[^/\\\r\n]|\\(?!\2).)*/(?:(?!\2)[^/\\\r\n]|\\(?!\2).)*/[gimsx]*;?)\2', {
+        param($m)
+        if ($m.Groups[3].Value -match '@[\w{$]|\$[{$(]|\$\w+\s*(?:\[|\{|->)|\(\?\??\{|`') { return $m.Value }
         return $m.Groups[1].Value
     })
     $found = @(Get-AbsolutePfade $cmdN $cwd)

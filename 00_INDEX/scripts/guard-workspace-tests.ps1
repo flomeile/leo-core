@@ -317,6 +317,47 @@ $neuFaelle = @(
     # Eigener Fehler: abgeschnittene Eingabe. Ohne LEO_GUARD_DEBUG, wie im Betrieb.
     @{ n = "165 Eingabe nicht lesbar";      erw = "ASK";  tool = "Bash"; roh = '{"tool_name":"Bash","tool_input":{"command":"touch x' }
 )
+# Seit 6.7 (Mac-Durchsicht): Befehle, wie man sie auf macOS schreibt. 172, 176 bis 178 und 181 bis 183 belegen Fehler nur
+# auf macOS und Linux; unter Windows sind sie immer gruen. $fremdG ist der fremde Ordner so, wie Git Bash ihn schreibt.
+$fremdG = if ($isWindowsHost) { '/c/Fremd' } else { $fremd }
+$fremdE = $fremdS -replace '/', '\/'
+$neuFaelle += @(
+    @{ n = "172 perl-Programm kein Pfad";   erw = "PASS"; tool = "Bash"; cmd = "perl -pi -e 's/^stand: .*/stand: 2/' 10_System/Technik.md" }
+    @{ n = "173 perl mit Code @{";          erw = "DENY"; tool = "Bash"; cmd = "perl -pi -e 's/a/@{[unlink q($fremdE\/a.txt)]}/' 10_System/Technik.md" }
+    @{ n = "174 perl mit Code `${";         erw = "DENY"; tool = "Bash"; cmd = "perl -pi -e 's/a/`${\unlink q($fremdE\/a.txt)}/' 10_System/Technik.md" }
+    @{ n = "175 perl mit Code im Index";    erw = "DENY"; tool = "Bash"; cmd = "perl -pi -e 's/a/`$x[unlink q($fremdE\/a.txt)]/' 10_System/Technik.md" }
+    @{ n = "176 curl Accept */*";           erw = "PASS"; tool = "Bash"; cmd = "curl -sL -H 'Accept: */*' -o 90_Inbox/x.json https://example.org/a" }
+    @{ n = "177 sed -i.bak";                erw = "PASS"; tool = "Bash"; cmd = "sed -i.bak '/^`$/d' 10_System/Technik.md" }
+    @{ n = "178 sed mit Datum aus Shell";   erw = "PASS"; tool = "Bash"; cmd = "sed -i.bak `"s/^stand: .*/stand: `$(date +%F)/`" 10_System/Technik.md" }
+    @{ n = "179 sed, Datei vor -e";         erw = "DENY"; tool = "Bash"; cmd = "sed -i '$fremdG/a.txt' -e 's/a/b/'" }
+    @{ n = "180 sed, Shell-Befehl innen";   erw = "DENY"; tool = "Bash"; cmd = "sed -i `"s/a/`$(cp a.txt $fremdG/b.txt)/`" 10_System/Technik.md" }
+    @{ n = "184 crontab mit vollem Pfad";   erw = "DENY"; tool = "Bash"; cmd = "/usr/bin/crontab plan.txt"; muss = "eigenes Fenster" }
+    @{ n = "185 schtasks mit vollem Pfad";  erw = "DENY"; tool = "PowerShell"; cmd = "C:\Windows\System32\schtasks.exe /create /tn x /tr calc.exe" }
+    @{ n = "186 launchctl voller Pfad";     erw = "DENY"; tool = "Bash"; cmd = "/bin/launchctl bootstrap gui/501 x.plist" }
+    @{ n = "187 Anmeldeobjekt osascript";   erw = "DENY"; tool = "Bash"; cmd = "osascript -e 'tell application `"System Events`" to make login item at end with properties {path:`"/Applications/X.app`"}'" }
+    @{ n = "188 ln ohne -s ausserhalb";     erw = "DENY"; tool = "Bash"; cmd = "ln a.txt $fremdS/a.txt" }
+    @{ n = "189 ditto ausserhalb";          erw = "DENY"; tool = "Bash"; cmd = "ditto 10_System $fremdS/x" }
+    @{ n = "190 Wort ln in der Suche";      erw = "PASS"; tool = "Bash"; cmd = "ls $fremdS/; git log --oneline --grep ln" }
+    @{ n = "191 ls auf crontab";            erw = "PASS"; tool = "Bash"; cmd = "ls -l /usr/bin/crontab" }
+    @{ n = "192 grep nach schtasks";        erw = "PASS"; tool = "Bash"; cmd = "grep -n schtasks $fremdS/a.txt" }
+    @{ n = "193 /etc/crontab lesen";        erw = "PASS"; tool = "Bash"; cmd = "cat /etc/crontab; grep x --file=/etc/crontab" }
+    @{ n = "194 ln im Repo";                erw = "PASS"; tool = "Bash"; cmd = "ln -s a.md 90_Inbox/b.md && ln a.md 90_Inbox/c.md" }
+    @{ n = "195 crontab -l voller Pfad";    erw = "PASS"; tool = "Bash"; cmd = "/usr/bin/crontab -l; /bin/launchctl list" }
+    @{ n = "196 Datei namens crontab.txt";  erw = "PASS"; tool = "Bash"; cmd = "D=90_Inbox/crontab.txt; cat `$D" }
+    @{ n = "197 Commit-Text Anmeldeobjekt"; erw = "PASS"; tool = "Bash"; cmd = "git commit -m 'make login item dokumentiert' -- 10_System/Technik.md" }
+)
+# Die leere Endung als eigenes Wort gibt es nur im sed von macOS; unter Linux ist das Wort danach eine Datei.
+if (-not $IsLinux) {
+    $neuFaelle += @(
+        @{ n = "181 Mac-sed -i '' loescht";     erw = "PASS"; tool = "Bash"; cmd = "sed -i '' '/^`$/d' 10_System/Technik.md" }
+        @{ n = "182 Mac-sed -i '' ersetzt";     erw = "PASS"; tool = "Bash"; cmd = "sed -i '' 's/^stand: .*/stand: 2/' 10_System/Technik.md" }
+        @{ n = "183 Mac-sed -i '' -E";          erw = "PASS"; tool = "Bash"; cmd = "sed -i '' -E 's/[0-9]+/neu/' 10_System/Technik.md" }
+    )
+}
+$neuFaelle += , @{ n = "198 Mac-sed, Ziel fremd";       erw = "DENY"; tool = "Bash"; cmd = "sed -i '' 's/a/b/' $fremdS/a.txt" }
+if (-not $IsMacOS) {
+    $neuFaelle += , @{ n = "199 GNU-sed -i '' und Datei"; erw = "DENY"; tool = "Bash"; cmd = "sed -n -i '' '$fremdG/a.txt'" }
+}
 if ($isWindowsHost) {
     $neuFaelle += @(
         @{ n = "166 robocopy ausserhalb";       erw = "DENY"; tool = "PowerShell"; cmd = "robocopy '$repo\90_Inbox' 'C:\Fremd' /MIR" }

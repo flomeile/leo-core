@@ -28,6 +28,8 @@ i=0; while [ $i -lt 30 ]; do echo "Zeile $i"; i=$((i+1)); done > alt.txt; git ad
 git mv alt.txt neu.txt; echo "123456789"":AA$z33" >> neu.txt; git add neu.txt; pruefe "Schluessel in umbenannter Datei" nein
 printf '# T\n' > k.md; i=0; while [ $i -lt 30 ]; do echo "Zeile $i"; i=$((i+1)); done >> k.md; git add k.md; git commit -qm k >/dev/null 2>&1
 git mv k.md k2.md; printf '%s\n' "<<<<<<""< HEAD" >> k2.md; git add k2.md; pruefe "Konfliktmarker in umbenannter Datei" nein
+# Bytes, die kein UTF-8 sind (Latin-1), vor dem Schluessel: Unter macOS brach die Pruefung dort ab.
+{ printf 'M\374ller\n'; printf '%s\n' "123456789"":AA$z33"; } > l.txt; git add l.txt; pruefe "Schluessel hinter Latin-1" nein
 cd / && rm -rf "$t"
 echo "pre-commit: $gut bestanden, $schlecht durchgefallen"
 [ $schlecht -eq 0 ]

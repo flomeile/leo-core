@@ -187,13 +187,14 @@ EOF
 # dieser Datei oder in Doku) erfuellt die Mindestlaenge nie und blockiert
 # deshalb nicht. allstaged ist oben vor dem fruehen Exit berechnet. Seit 6.7 auch Google (Client-Geheimnis,
 # API-Schluessel, Refresh-Token) und Telegram-Bot-Token. Regressionsreihe: 00_INDEX/scripts/pre-commit-tests.sh.
+# LC_ALL=C: tr und grep von macOS brechen sonst an Bytes ab, die kein UTF-8 sind, und der Schluessel dahinter bliebe unerkannt.
 secretpat='sk-ant-[A-Za-z0-9_-]{24,}|sk-or-v1-[A-Za-z0-9]{24,}|sk-proj-[A-Za-z0-9_-]{24,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{36,}|AKIA[0-9A-Z]{16}|xox[bpoas]-[A-Za-z0-9-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|GOCSPX-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35}|1//0[A-Za-z0-9_-]{30,}|[0-9]{8,10}:AA[A-Za-z0-9_-]{33}'
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     case "$f" in
         *.png|*.jpg|*.jpeg|*.gif|*.pdf|*.xlsx|*.docx|*.pptx|*.zip|*.ico|*.woff|*.woff2|*.svg) continue ;;
     esac
-    hits=$(git show ":$f" 2>/dev/null | tr -d '\r' | grep -En "$secretpat" | cut -d: -f1 | head -3 | tr '\n' ' ')
+    hits=$(git show ":$f" 2>/dev/null | LC_ALL=C tr -d '\r' | LC_ALL=C grep -En "$secretpat" | cut -d: -f1 | head -3 | tr '\n' ' ')
     if [ -n "$hits" ]; then
         errors="$errors
   - $f: Muster eines echten Zugangsschluessels im gestageten Inhalt (Zeile(n): $hits). Schluessel entfernen, dann beim Anbieter rotieren: Er war im Diff sichtbar und gilt als kompromittiert."

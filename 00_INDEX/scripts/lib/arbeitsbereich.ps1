@@ -217,8 +217,8 @@ function Get-AbsolutePfade([string]$cmdN, [string]$cwd) {
           '(?<![\w.])/[a-zA-Z]/[^"''`;,|)\s]*',
           '(?<![\w.:/-])/tmp(?=[/\s"'';|&)]|$)[^"''`;,|)\s]*')
     } else {
-        # Der linke Anker verhindert Treffer in URLs wie https://example.org/x.
-        @('(?<![A-Za-z0-9:/.])/(?!/)[^"''`;,|)\s]+')
+        # Der linke Anker verhindert Treffer in URLs wie https://example.org/x und in "Accept: */*".
+        @('(?<![A-Za-z0-9:/.*])/(?!/)[^"''`;,|)\s]+')
     }
     foreach ($rx in $pathRegexes) {
         foreach ($m in [regex]::Matches($cmdN, $rx)) {

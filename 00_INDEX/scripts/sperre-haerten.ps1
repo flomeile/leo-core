@@ -208,7 +208,9 @@ if (-not $test -and -not $Erhoeht) {
             exit 0
         }
         $pw = Join-Path $PSHOME 'pwsh'
-        & sudo $pw -NoProfile -File $PSCommandPath -Erhoeht @schalter
+        # "-Stand <commit>" sind hier zwei Argumente; als eines uebergeben, ging der gepruefte Commit still verloren.
+        $einzeln = @($schalter | ForEach-Object { $_ -split ' ' })
+        & sudo $pw -NoProfile -File $PSCommandPath -Erhoeht @einzeln
         exit $LASTEXITCODE
     }
 }
