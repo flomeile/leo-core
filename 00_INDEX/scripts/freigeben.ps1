@@ -29,13 +29,19 @@ param(
     [switch]$Entziehen,
     [switch]$Sperren,
     [switch]$Entsperren,
-    [string]$Werkzeug = ''
+    [string]$Werkzeug = '',
+    [string]$GitHubKonto = ''
 )
 # Seit 6.0 dazu:
 #   ... freigeben.ps1 -Werkzeug <name>              ein Connector-Werkzeug erlauben, das guard-extern.ps1 sperrt
 #   ... freigeben.ps1 -Werkzeug <name> -Entziehen   diese Erlaubnis zuruecknehmen
 # Eingetragen wird in 00_INDEX\extern-freigaben.txt; das Werkzeug laeuft danach wieder ueber die normale
 # Berechtigungsabfrage des Werkzeugs.
+# Seit 6.7:
+#   ... freigeben.ps1 -GitHubKonto <login>              dein GitHub-Konto eintragen: Schreibst du dort "@<Name deines
+#                                                       Agenten> ...", meldet der Fremd-Modus das nicht mehr als fremd
+#   ... freigeben.ps1 -GitHubKonto <login> -Entziehen   wieder austragen
+# Eingetragen wird die Zeile "github-konto: <login>" in derselben Liste.
 # Seit 6.4: Eintraege eines Rechners mit anderem Betriebssystem (C:\Ordner auf dem Mac, /Users/... unter Windows)
 # zeigt der Aufruf ohne Pfad gesondert an; -Entziehen bzw. -Entsperren nimmt sie woertlich zurueck.
 
@@ -79,13 +85,19 @@ function Commit-Liste([string]$datei) {
     }
 }
 
-if ($Werkzeug) {
+if ($Werkzeug -or $GitHubKonto) {
     if ([Console]::IsInputRedirected) {
         "freigeben.ps1 laeuft nur in deinem eigenen PowerShell-Fenster, weil es eine Antwort an der Tastatur verlangt. Aus einer Agenten-Session heraus ist es gesperrt (AGENTS.md Abschnitt 18). Nichts geaendert."
         exit 2
     }
+    if ($Werkzeug -and $GitHubKonto) { "Bitte nur einen der Schalter -Werkzeug oder -GitHubKonto angeben."; exit 1 }
     $w = $Werkzeug.Trim()
-    if ($w -notmatch '^[A-Za-z0-9_\-]+$') { "Ungueltiger Werkzeugname: $Werkzeug (erwartet etwa create_event oder den vollen Namen mcp__<server>__<werkzeug>)."; exit 1 }
+    if ($GitHubKonto) {
+        $login = $GitHubKonto.Trim().TrimStart('@')
+        if ($login -notmatch '^(?i)[a-z0-9][a-z0-9-]{0,38}$') { "Ungueltiges GitHub-Konto: $GitHubKonto (erwartet deinen Anmeldenamen bei GitHub, nicht die Mailadresse)."; exit 1 }
+        $w = 'github-konto: ' + $login
+    }
+    elseif ($w -notmatch '^[A-Za-z0-9_\-]+$') { "Ungueltiger Werkzeugname: $Werkzeug (erwartet etwa create_event oder den vollen Namen mcp__<server>__<werkzeug>)."; exit 1 }
     $datei = if ($env:LEO_GUARD_EXTERN_KONFIG) { $env:LEO_GUARD_EXTERN_KONFIG } else { Join-Path (Join-Path $ab.repo '00_INDEX') 'extern-freigaben.txt' }
     $zeilen = @()
     if (Test-Path -LiteralPath $datei) { $zeilen = @(Get-Content -LiteralPath $datei -Encoding UTF8) }
@@ -94,7 +106,13 @@ if ($Werkzeug) {
     ""
     if ($Entziehen) {
         if (-not $da) { "'$w' ist nicht freigegeben. Nichts geaendert."; exit 0 }
-        "Erlaubnis zuruecknehmen: '$w' ist danach wieder gesperrt."
+        if ($GitHubKonto) { "Austragen: '$w'. Danach meldet dein Agent auch deine eigenen Beitraege mit seinem Namen wieder als fremd." }
+        else { "Erlaubnis zuruecknehmen: '$w' ist danach wieder gesperrt." }
+    } elseif ($GitHubKonto) {
+        if ($da) { "'$w' ist schon eingetragen. Nichts geaendert."; exit 0 }
+        "Dein GitHub-Konto eintragen: '$login'"
+        "Folge: Was dieses Konto auf GitHub schreibt und mit @ an deinen Agenten richtet, gilt als von dir."
+        "Risiko: Trag nur ein Konto ein, in das sich niemand ausser dir anmeldet."
     } else {
         if ($da) { "'$w' ist schon freigegeben. Nichts geaendert."; exit 0 }
         "Connector-Werkzeug erlauben: '$w'"
