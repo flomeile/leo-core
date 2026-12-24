@@ -78,11 +78,28 @@ Pruef '33 leeres Terminal oeffnen'        (Ruf 'mcp__terminal__open_terminal_tab
 Pruef '34 Terminal lesen'                 (Ruf 'mcp__terminal__read_terminal') 'PASS'
 Pruef '35 Datei in Webseite hochladen'    (Ruf 'mcp__claude-in-chrome__file_upload') 'DENY'
 Pruef '36 Bild in Webseite hochladen'     (Ruf 'mcp__claude-in-chrome__upload_image') 'DENY'
-[System.IO.File]::WriteAllLines($liste, [string[]]@('# Test', 'create_event   # Kalender erlaubt', 'mcp__d4__create_file'), $utf8)
+# Connectoren fuer Google Docs, Sheets und Slides: Schreiben gesperrt, Lesen frei.
+Pruef '37 Docs: schreiben'                (Ruf 'mcp__g1__update_doc') 'DENY'
+Pruef '38 Sheets: Struktur und Format'    (Ruf 'mcp__g2__update_spreadsheet') 'DENY'
+Pruef '39 Sheets: Werte'                  (Ruf 'mcp__g2__update_values') 'DENY'
+Pruef '40 Sheets: Formeln'                (Ruf 'mcp__g2__update_formulas') 'DENY'
+Pruef '41 Sheets: Zeilen einfuegen'       (Ruf 'mcp__g2__insert_dimension') 'DENY'
+Pruef '42 Slides: schreiben'              (Ruf 'mcp__g3__update_presentation') 'DENY'
+Pruef '43 Docs: lesen'                    (Ruf 'mcp__g1__read_doc') 'PASS'
+Pruef '44 Sheets: Tabelle lesen'          (Ruf 'mcp__g2__get_spreadsheet') 'PASS'
+Pruef '45 Sheets: Werte lesen'            (Ruf 'mcp__g2__get_values') 'PASS'
+Pruef '46 Slides: Praesentation lesen'    (Ruf 'mcp__g3__read_presentation') 'PASS'
+Pruef '47 Slides: Folie lesen'            (Ruf 'mcp__g3__read_slide_page') 'PASS'
+Pruef '48 Slides: Vorschaubild lesen'     (Ruf 'mcp__g3__read_slide_page_thumbnail') 'PASS'
+[System.IO.File]::WriteAllLines($liste, [string[]]@('# Test', 'create_event   # Kalender erlaubt', 'mcp__d4__create_file', 'update_doc', 'mcp__g2__update_values'), $utf8)
 Pruef '9 freigegebene Endung'             (Ruf 'mcp__c3__create_event') 'PASS'
 Pruef '10 freigegebener voller Name'      (Ruf 'mcp__d4__create_file') 'PASS'
 Pruef '11 gleiche Endung anderer Server'  (Ruf 'mcp__e5__create_file') 'DENY'
 Pruef '12 nicht freigegeben bleibt zu'    (Ruf 'mcp__a1b2__send_message') 'DENY'
+Pruef '49 Docs nach Freigabe'             (Ruf 'mcp__g1__update_doc') 'PASS'
+Pruef '50 Sheets-Werte nach Freigabe'     (Ruf 'mcp__g2__update_values') 'PASS'
+Pruef '51 Sheets-Formeln bleiben zu'      (Ruf 'mcp__g2__update_formulas') 'DENY'
+Pruef '52 Slides bleibt zu'               (Ruf 'mcp__g3__update_presentation') 'DENY'
 
 Remove-Item -LiteralPath $b -Recurse -Force -ErrorAction SilentlyContinue
 ''
