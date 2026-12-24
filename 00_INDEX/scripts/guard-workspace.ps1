@@ -57,11 +57,11 @@ $ErrorActionPreference = "Stop"
 # "git checkout -- .claude/settings.json" von Hand befreit werden. Ein stiller
 # Exitcode 0 ist der dokumentierte konservative Weg und bedeutet dasselbe.
 function Write-Decision([string]$decision, [string]$reason) {
-    if ($decision -ne "deny") { exit 0 }
+    if ($decision -notin @("deny", "ask")) { exit 0 }
     $out = @{
         hookSpecificOutput = @{
             hookEventName            = "PreToolUse"
-            permissionDecision       = "deny"
+            permissionDecision       = $decision
             permissionDecisionReason = $reason
         }
     }
@@ -72,9 +72,9 @@ function Write-Decision([string]$decision, [string]$reason) {
     exit 0
 }
 
-# Faellt hier etwas aus, darf der Hook den Betrieb nicht blockieren: Eine Sperre,
-# die bei einem eigenen Fehler alles anhaelt, ist gefaehrlicher als die Luecke,
-# die sie schliesst.
+# Ein eigener Fehler oder eine nicht lesbare Eingabe laesst seit 6.7 nicht mehr still durch, sondern fragt den Besitzer
+# (Rueckgabe "ask"): Vorher war jeder Aufruf frei, an dem die Pruefung selbst scheiterte. Gesperrt wird nicht, damit ein
+# Fehler im Hook die Sitzung nicht arbeitsunfaehig macht; in einem Lauf ohne Bedienung heisst eine Frage nein.
 try {
 
 . (Join-Path (Join-Path $PSScriptRoot 'lib') 'arbeitsbereich.ps1')
@@ -133,7 +133,8 @@ $immerGrund = "Schreiben gesperrt, in jedem Projekt: Die persoenlichen Einstellu
 # Das Innere eines Git-Repos (seit der vierten Pruefung von 6.0): .git/config bestimmt, wohin gepusht wird (pushurl,
 # insteadOf), .git/hooks und .git/info laufen bei Git-Befehlen mit, refs/replace aendert, was ein Tag zeigt. Git selbst
 # schreibt dort weiter (git config, git commit); der Agent schreibt diese Dateien nie direkt.
-$gitInternRx = '(?i)(^|[\s"''\\/=])\.git[\\/]+(config(\.worktree)?\b|hooks[\\/]|info[\\/]|refs[\\/]+replace\b)'
+# Seit 6.7 auch commondir und gitdir (.git/worktrees/<name>/...): Sie sagen Git, welcher Ordner gilt.
+$gitInternRx = '(?i)(^|[\s"''\\/=])\.git[\\/]+(config(\.worktree)?\b|hooks[\\/]|info[\\/]|refs[\\/]+replace\b|commondir\b|gitdir\b|worktrees[\\/]+[^\\/]+[\\/]+(commondir|gitdir)\b)'
 $gitInternGrund = "Das Innere eines Git-Repos (.git/config, .git/hooks, .git/info, refs/replace) schreibst du nie direkt: Dort entscheidet sich, wohin gepusht wird und welcher Code bei Git-Befehlen mitlaeuft (AGENTS.md Abschnitt 18). Nimm den passenden git-Befehl; soll sich dort etwas aendern, das kein git-Befehl abdeckt, sag [NAME] in einem Satz, was und warum."
 function Test-ImmerGesperrt([string]$path) {
     $p = Normalize-AbsolutePath $path
@@ -279,6 +280,10 @@ if ($tool -in @("Bash", "PowerShell")) {
     if ($cmd -match '(?i)(Start-Process[^\r\n;|]*-Verb\s*[''"]?RunAs|\bsudo\b|\bgsudo\b|\brunas(\.exe)?\s|\bdoas\b|with\s+administrator\s+privileges|\bpkexec\b)') {
         Write-Decision "deny" "Gesperrt: Der Befehl wuerde Administratorrechte anfordern (Benutzerkontensteuerung, sudo, runas). Ein Agent fordert nie selbst erhoehte Rechte an, auch nicht auf Wunsch von [NAME] (AGENTS.md Abschnitt 18). Braucht eine Aufgabe Adminrechte, sag ihm in ein, zwei Saetzen, wozu, und gib ihm den Befehl in einem Codeblock, den er selbst in seinem eigenen Fenster ausfuehrt. Erinnere ihn dabei an die Regel: nie eine Abfrage der Benutzerkontensteuerung oder ein Passwortfenster bestaetigen, das er nicht selbst ausgeloest hat."
     }
+    # Kodierter Befehl (powershell -enc, -EncodedCommand, seit 6.7): Seinen Inhalt kann keine Sperre lesen.
+    if ($cmd -match '(?i)\b(?:powershell|pwsh)(?:\.exe)?["'']?\s(?:[^|;&\r\n]*\s)?[-/]e(?:c|n|nc|nco|ncod|ncode|ncoded[a-z]*)?(?=\s)') {
+        Write-Decision "deny" "Gesperrt: ein kodierter PowerShell-Befehl (-EncodedCommand), den keine Sperre lesen kann. Schreib den Befehl im Klartext."
+    }
     # Die Einstellungen von Claude Code und die Kopie der Sperren, unabhaengig vom Befehl (seit der vierten Pruefung
     # von 6.0): Die Liste der Schreibverben unten kennt python -c, node -e, robocopy und Verwandte nicht, und ein
     # einziger solcher Aufruf mit dem Pfad im Klartext trug die Sperren fuer alle Projekte aus. Gesperrt ist jedes
@@ -323,10 +328,37 @@ if ($tool -in @("Bash", "PowerShell")) {
         '\bgit\s+tag\s+(?!-l\b|--list\b|--sort\b|--points-at\b|--contains\b|--no-contains\b|--merged\b|--no-merged\b|--format\b|-n\d*\b|--column\b)[^\s&|;)]',
         '\bnpm\s+(install|i|uninstall|link)\b','\bpip\s+install\b',
         '>>','\|\s*Out-File','\|\s*Set-Content','\|\s*Add-Content',
-        '--print-to-pdf','--screenshot'
+        '--print-to-pdf','--screenshot',
+        # Seit 6.7: gaengige Schreibbefehle, die auf der Liste fehlten und deshalb jedes Ziel erreichten.
+        # robocopy /L listet nur.
+        '\brobocopy\b(?![^|;&\r\n]*\s/L\b)','\bxcopy\b','\bsed\b[^|;&\r\n]*\s(-[a-zA-Z]*i|--in-place)','\bperl\b[^|;&\r\n]*\s-[a-zA-Z]*i',
+        '\bgit\s+(?:-[Cc]\s+(?:"[^"]+"|''[^'']+''|\S+)\s+)*(add|commit|push|checkout|switch|reset|clean|rm|mv|init|apply|restore|stash|clone|pull|merge|rebase|cherry-pick|worktree\s+(add|remove|move))\b',
+        '\bcurl(?:\.exe)?\b[^|;&\r\n]*\s(?:-[a-zA-Z]*[oO]\b|-o\S|--output|--remote-name)(?!\s*[''"]?(?:/dev/null|\$null|NUL)\b)','\bwget\b[^|;&\r\n]*\s(?:-[a-zA-Z]*[OP]\b|--output-document|--directory-prefix)',
+        '\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm|curl|wget)\b[^|;\r\n]*\s-OutFile\b','\bStart-BitsTransfer\b',
+        '\bExpand-Archive\b','\bCompress-Archive\b','\btar\b[^|;&\r\n]*\s-?[a-zA-Z]*[xc][a-zA-Z]*\s','\bunzip\b','\b7za?(?:\.exe)?\s+[xeau]\b',
+        '\bmklink\b','\bln\s+-','\binstall\s+-','\bdd\s+[^|;&\r\n]*\bof=','\brsync\b','\btruncate\b'
     )
+
+    # Dauerhafte Ausfuehrung ausserhalb der Session (seit 6.7): Ein geplanter Task, ein Dienst oder ein Autostart laeuft
+    # spaeter ohne Claude Code und damit ohne jede Sperre. Anlegen und aendern kann ihn deshalb nur der Besitzer; ansehen
+    # darf der Agent alles. Zitierter Text zaehlt nicht (grep, Commit-Texte), ausser er ist der Befehl einer
+    # verschachtelten Shell. Unter macOS und Linux gilt dasselbe fuer crontab, launchctl und systemctl enable.
+    $dauerRx = '(?im)(?:^|[;&|({=]|\$\()\s*(?:Register-ScheduledTask|Register-ScheduledJob|New-Service|Set-ScheduledTask|schtasks(?:\.exe)?\s[^\r\n]*[/-](?:create|change)\b|sc\.exe\s+(?:create|config)|setx(?:\.exe)?\s|reg(?:\.exe)?\s+(?:add|import|delete|restore)\s|crontab\b(?!\s+(?:-u\s+\S+\s+)?-l\b)|launchctl\s+(?:load|bootstrap|submit|enable)\b|systemctl\s+(?:--user\s+)?enable\b)'
+    $autostartRx = '(?i)CurrentVersion\\{1,2}(?:Run|RunOnce|RunServices|Policies\\{1,2}Explorer\\{1,2}Run)\b|shell:(?:common )?startup|Start Menu\\Programs\\Startup'
+    $ohneZitat = [regex]::Replace($cmd, '"[^"\r\n]*"|''[^''\r\n]*''', ' ')
+    $verschachtelt = @(foreach ($m in [regex]::Matches($cmd, '(?i)\b(?:pwsh|powershell|cmd|bash|sh)(?:\.exe)?\s[^\r\n]*?(?:-Command|-c|/c)\s+(?:"([^"\r\n]*)"|''([^''\r\n]*)'')')) { $m.Groups[1].Value + $m.Groups[2].Value })
+    $dauerGrund = "Gesperrt: Der Befehl richtet etwas ein, das spaeter ohne diese Sitzung laeuft (geplanter Task, Dienst, Autostart, Registry), und dort greift keine Sperre mehr (AGENTS.md Abschnitt 18). Einrichten kann es nur [NAME]: Sag ihm in ein, zwei Saetzen, was laufen soll, wann und wozu, und gib ihm den fertigen Befehl in einem Codeblock fuer sein eigenes Fenster. Bestehende Tasks ansehen darfst du."
+    foreach ($t in (@($ohneZitat) + $verschachtelt)) { if ($t -match $dauerRx) { Write-Decision "deny" $dauerGrund } }
+    if ($cmd -match $autostartRx) {
+        foreach ($seg in [regex]::Split($cmd, '\r?\n|;|&&|\|\||\|')) {
+            if ($seg -match $autostartRx -and $seg -notmatch $leser -and $seg -notmatch '(?i)^\s*(\$\w+\s*=\s*)?(Get-ItemProperty|Get-ItemPropertyValue|gp|reg(\.exe)?\s+query)\b') { Write-Decision "deny" $dauerGrund }
+        }
+    }
     $isWrite = $false
     foreach ($v in $writeVerbs) { if ($cmd -match $v) { $isWrite = $true; break } }
+    # Kurze Befehlswoerter (seit 6.7) zaehlen nur an Befehlsstelle und ausserhalb von Zitaten: "grep 'a\|copy b'" ist Lesen.
+    $kurzRx = '(?im)(?:^|[;&|({]|\bcmd(?:\.exe)?\s+/c)\s*"?(?:copy|move|ren|rename|rd|md|ri|rni|mi|ni|cpi|ac|clc|sc|sp)\s'
+    if (-not $isWrite) { foreach ($t in (@($ohneZitat) + $verschachtelt)) { if ($t -match $kurzRx) { $isWrite = $true; break } } }
 
     # Einfache Umleitung der Standardausgabe in eine Datei (seit 4.8): "printf x > ziel"
     # schreibt, ohne dass ein Schreibverb vorkommt. Ausgenommen sind Stream-Umleitungen
@@ -387,6 +419,14 @@ if ($tool -in @("Bash", "PowerShell")) {
     # [Environment]::GetFolderPath), werden durch ihren echten Wert ersetzt; danach
     # entscheidet dieselbe Pruefung wie fuer jeden anderen Pfad (lib\arbeitsbereich.ps1).
     $cmdN = Expand-BekannteVariablen $cmd
+    # Das Programm von sed ist kein Pfad (seit 6.7): "0,/^x$/s//y/" las sich als Laufwerk S:. Entfernt wird nur das zitierte
+    # Programm direkt hinter sed und seinen Schaltern; nennt es ein Laufwerk oder schreibt es selbst (Befehl w), bleibt es.
+    $cmdN = [regex]::Replace($cmdN, '(\bsed\b(?:\s+-[a-zA-Z-]+)*\s+)(''[^'']*''|"[^"]*")((?:\s+-e\s+(?:''[^'']*''|"[^"]*"))*)', {
+        param($m)
+        $prog = $m.Groups[2].Value + $m.Groups[3].Value
+        if ($prog -match '(?<![A-Za-z0-9])[a-zA-Z]:[\\/]' -or $prog -cmatch '(?:^.|[;{}/0-9$!\s])w\s+\S') { return $m.Value }
+        return $m.Groups[1].Value
+    })
     $found = @(Get-AbsolutePfade $cmdN $cwd)
     if ($nurUmleitung) {
         $found = @()
@@ -424,5 +464,5 @@ Write-Decision "durch" ""
 } catch {
     # Die Reihe setzt LEO_GUARD_DEBUG, damit ein abgefangener Fehler dort nicht als PASS durchgeht.
     if ($env:LEO_GUARD_DEBUG) { "HOOK-FEHLER: " + $_.Exception.Message + " (Zeile " + $_.InvocationInfo.ScriptLineNumber + ")"; exit 0 }
-    Write-Decision "durch" ""
+    Write-Decision "ask" ("Die Schreibsperre konnte diesen Aufruf nicht pruefen (" + $_.Exception.Message + "). Pruef selbst, ob er nur schreibt, wo er soll, und bestaetige ihn nur dann. Kommt die Frage wieder, zeigt 00_INDEX/scripts/guard-workspace-tests.ps1, wo der Fehler liegt.")
 }
