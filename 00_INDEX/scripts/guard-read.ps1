@@ -44,11 +44,11 @@ param([string]$Repo = '')
 
 $ErrorActionPreference = "Stop"
 
-function Write-Deny([string]$reason) {
+function Write-Deny([string]$reason, [string]$entscheid = 'deny') {
     $out = @{
         hookSpecificOutput = @{
             hookEventName            = "PreToolUse"
-            permissionDecision       = "deny"
+            permissionDecision       = $entscheid
             permissionDecisionReason = $reason
         }
     }
@@ -170,9 +170,28 @@ try {
     }
     exit 0
 } catch {
-    # Ein Fehler im Hook darf den Betrieb nicht anhalten: still durchlassen. Dass die Sperre
-    # wirkt, misst die Regressionsreihe und meldet der Health-Check, nicht dieser Zweig.
+    # Eigener Fehler (seit 6.7, vorher lief der Aufruf still durch): Sieht der Rohtext nach Zugangsdaten oder einem
+    # gesperrten Pfad aus, bleibt es zu. Alles andere entscheidet der Besitzer (Rueckgabe "ask"), weil ausserhalb des
+    # Arbeitsbereichs ab Werk zu ist und hier niemand weiss, wo der Aufruf liest. Ein Lauf ohne Bedienung liest dann nicht.
     # Die Reihe setzt LEO_GUARD_DEBUG, damit ein abgefangener Fehler dort nicht als PASS durchgeht.
-    if ($env:LEO_GUARD_DEBUG) { "HOOK-FEHLER: " + $_.Exception.Message + " (Zeile " + $_.InvocationInfo.ScriptLineNumber + ")" }
-    exit 0
+    if ($env:LEO_GUARD_DEBUG) { "HOOK-FEHLER: " + $_.Exception.Message + " (Zeile " + $_.InvocationInfo.ScriptLineNumber + ")"; exit 0 }
+    $fehler = $_.Exception.Message
+    # Scheitert schon das Laden der gemeinsamen Pfadlogik, ist die Eingabe noch ungelesen.
+    if ($null -eq $raw) { try { $raw = (New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding($false)))).ReadToEnd() } catch { $raw = 'unlesbar' } }
+    $grob = ([string]$raw) -replace '\\\\', '\'
+    if ([string]::IsNullOrWhiteSpace($grob)) { exit 0 }
+    $treffer = $false
+    foreach ($p in $credentialPatterns) { if ($grob -match $p.re) { $treffer = $true } }
+    try {
+        $liste = if ($env:LEO_GUARD_READ_KONFIG) { $env:LEO_GUARD_READ_KONFIG } else { Join-Path (Split-Path -Parent $PSScriptRoot) 'gesperrte-pfade.txt' }
+        $flach = $grob -replace '\\', '/'
+        if (Test-Path -LiteralPath $liste) {
+            foreach ($z in [System.IO.File]::ReadAllLines($liste)) {
+                $b = (($z -split '#')[0].Trim() -replace '\\', '/').TrimEnd('/') -replace '^~/', ''
+                if ($b -and $b -ne 'keine' -and $flach.IndexOf($b, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $treffer = $true }
+            }
+        }
+    } catch { $treffer = $true }
+    if ($treffer) { Write-Deny ("Die Lesesperre konnte den Aufruf nicht pruefen (" + $fehler + ") und sperrt, weil er Zugangsdaten oder einen gesperrten Pfad betreffen kann. Einmal wiederholen; bleibt der Fehler, sag es [NAME].") }
+    Write-Deny ("Die Lesesperre konnte diesen Aufruf nicht pruefen (" + $fehler + "). Pruef selbst, ob er nur liest, was er soll, und bestaetige ihn nur dann. Kommt die Frage wieder, zeigt 00_INDEX/scripts/guard-read-tests.ps1, wo der Fehler liegt.") 'ask'
 }

@@ -15,6 +15,10 @@
 # LEO_GUARD_FREIGABE_KONFIG und LEO_GUARD_READ_KONFIG; die echten Listen in 00_INDEX bleiben
 # unberuehrt. Die Pfade werden zur Laufzeit gebildet, damit die Reihe in jedem System laeuft.
 # Bewusst ASCII-only: Umlaute kommen aus [char]-Codes.
+#
+# NICHT AUS DEM SCRATCHPAD (seit 6.7): Liegt das Repo, dessen Reihe laeuft, direkt im Scratchpad oder Temp-Ordner, fuehrt
+# ".." in den erlaubten Scratchpad, und der Ausbruchsfall 38 meldet PASS statt DENY. Das ist kein Fehler der Sperre; die
+# Kopie gehoert an einen anderen Ort.
 param(
     [string]$Skript = (Join-Path $PSScriptRoot 'guard-read.ps1'),
     [string]$Exe = ""
@@ -132,6 +136,11 @@ $faelle = @(
     @{ n = "73 Grep mit glob *.pem";               erw = "DENY"; tool = "Grep"; path = $repo; glob = "**/*.pem" }
     @{ n = "74 Grep mit glob *.md frei";           erw = "PASS"; tool = "Grep"; path = $repo; glob = "*.md" }
     @{ n = "75 Glob nach .env";                    erw = "DENY"; tool = "Glob"; pattern = "**/.env*" }
+    # Eigener Fehler (seit 6.7): abgeschnittene Eingabe, ohne LEO_GUARD_DEBUG wie im Betrieb.
+    @{ n = "76 Fehler: Zugangsdaten zu";           erw = "DENY"; tool = "Read"; roh = '{"tool_name":"Read","tool_input":{"file_path":"/srv/x/.env"' }
+    @{ n = "77 Fehler: gesperrter Pfad zu";        erw = "DENY"; tool = "Read"; roh = ('{"tool_name":"Read","tool_input":{"file_path":"' + $gesperrtSlash + '/x.md"') }
+    @{ n = "78 Fehler: anderes fragt";             erw = "ASK";  tool = "Read"; roh = '{"tool_name":"Read","tool_input":{"file_path":"10_System/Technik.md"' }
+    @{ n = "79 Fehler: Liste unlesbar, zu";        erw = "DENY"; tool = "Read"; roh = '{"tool_name":"Read","tool_input":{"file_path":"10_System/Technik.md"'; liste = $tmp }
 )
 if ($isWindowsHost) {
     $faelle += @(
@@ -157,6 +166,7 @@ function Ruf($skript, $fall, $exe) {
     }
     $cwd = if ($fall.ContainsKey('cwd')) { $fall.cwd } else { $repo }
     $json = @{ session_id = "test"; hook_event_name = "PreToolUse"; cwd = $cwd; tool_name = $fall.tool; tool_input = $ti } | ConvertTo-Json -Depth 5 -Compress
+    if ($fall.ContainsKey('roh')) { $json = $fall.roh }
     # Die Eingabe geht als UTF-8-Bytes an den Hook, so wie Claude Code sie schickt. Ein Pipe
     # aus PowerShell kodiert je nach Version anders und verdeckt Fehler beim Lesen (Meldung #10).
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -169,7 +179,8 @@ function Ruf($skript, $fall, $exe) {
     $psi.StandardOutputEncoding = $utf8
     $psi.EnvironmentVariables['LEO_GUARD_FREIGABE_KONFIG'] = $freiKonfig
     $psi.EnvironmentVariables['LEO_GUARD_READ_KONFIG'] = $sperrKonfig
-    $psi.EnvironmentVariables['LEO_GUARD_DEBUG'] = '1'
+    $psi.EnvironmentVariables['LEO_GUARD_DEBUG'] = $(if ($fall.ContainsKey('roh')) { '' } else { '1' })
+    if ($fall.ContainsKey('liste')) { $psi.EnvironmentVariables['LEO_GUARD_READ_KONFIG'] = $fall.liste }
     $p = [System.Diagnostics.Process]::Start($psi)
     $bytes = $utf8.GetBytes($json)
     $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
@@ -184,6 +195,7 @@ function Ruf($skript, $fall, $exe) {
         }
         return "DENY"
     }
+    if ($out -match '"permissionDecision"\s*:\s*"ask"') { return "ASK" }
     if ([string]::IsNullOrWhiteSpace($out)) { return "PASS" }
     return "FEHLER: " + ($out.Trim() -replace "`r?`n", " ")
 }

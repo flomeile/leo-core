@@ -50,11 +50,15 @@ $faelle = @(
     # Seit 6.2: "(Mail vom ..." in einem Text galt als Mailer-Befehl und sperrte den ganzen Aufruf.
     @{ n = "21 (Mail vom ...) im Text frei";   erw = "PASS"; tool = "PowerShell"; cmd = "`$b = @'`nWarum: Termin vorgeschlagen (Mail vom 30.11.2026, Verein).`n'@`n& .\00_INDEX\scripts\notiz.ps1 -Text `$b" }
     @{ n = "22 (mail -s ...) als Befehl";      erw = "DENY"; tool = "Bash";       cmd = "(mail -s Betreff a@example.org < m.txt)" }
+    # Eigener Fehler (seit 6.7): abgeschnittene Eingabe, die der Hook nicht lesen kann.
+    @{ n = "23 Fehler: Versand gesperrt";      erw = "DENY"; tool = "Bash";       roh = '{"tool_name":"Bash","tool_input":{"command":"python -c \"import smtplib' }
+    @{ n = "24 Fehler: anderer Befehl frei";   erw = "PASS"; tool = "Bash";       roh = '{"tool_name":"Bash","tool_input":{"command":"ls -la' }
 )
 
 function Ruf($skript, $fall, $exe) {
     $ti = if ($fall.tool -in @("Write","Edit")) { @{ file_path = $fall.file } } else { @{ command = $fall.cmd } }
     $json = @{ session_id = "test"; hook_event_name = "PreToolUse"; cwd = $repo; tool_name = $fall.tool; tool_input = $ti } | ConvertTo-Json -Depth 5 -Compress
+    if ($fall.roh) { $json = $fall.roh }
     $out = $json | & $exe -NoProfile -ExecutionPolicy Bypass -File $skript 2>&1 | Out-String
     if ($out -match '"permissionDecision"\s*:\s*"deny"') { return "DENY" }
     if ([string]::IsNullOrWhiteSpace($out)) { return "PASS" }
