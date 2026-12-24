@@ -45,12 +45,13 @@ for tool in git awk sed grep date; do
     fi
 done
 
-staged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM -- '*.md' 2>/dev/null)
+# R und T (seit 6.7): Eine umbenannte und dabei geaenderte Datei fiel vorher ganz aus der Pruefung.
+staged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMRT -- '*.md' 2>/dev/null)
 # allstaged (alle Dateitypen) muss VOR dem fruehen Exit stehen: Der Secret-Scan
 # unten prueft auch Commits ganz ohne .md, etwa eine einzelne .ps1 oder .json.
 # Gefunden im Negativtest: Ein Fake-Schluessel in einer .ps1 ging durch, weil
 # der Hook hier bereits ausstieg, bevor der Scan je lief.
-allstaged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM 2>/dev/null)
+allstaged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMRT 2>/dev/null)
 [ -z "$staged" ] && [ -z "$allstaged" ] && exit 0
 added=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=A -- '*.md' 2>/dev/null)
 today=$(date +%Y-%m-%d)
@@ -184,8 +185,9 @@ EOF
 # .md: Schluessel landen typischerweise in .ps1, .json und .yml. Die Muster
 # verlangen Praefix plus Mindestlaenge; die Regex-Notation selbst (etwa in
 # dieser Datei oder in Doku) erfuellt die Mindestlaenge nie und blockiert
-# deshalb nicht. allstaged ist oben vor dem fruehen Exit berechnet.
-secretpat='sk-ant-[A-Za-z0-9_-]{24,}|sk-or-v1-[A-Za-z0-9]{24,}|sk-proj-[A-Za-z0-9_-]{24,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{36,}|AKIA[0-9A-Z]{16}|xox[bpoas]-[A-Za-z0-9-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+# deshalb nicht. allstaged ist oben vor dem fruehen Exit berechnet. Seit 6.7 auch Google (Client-Geheimnis,
+# API-Schluessel, Refresh-Token) und Telegram-Bot-Token. Regressionsreihe: 00_INDEX/scripts/pre-commit-tests.sh.
+secretpat='sk-ant-[A-Za-z0-9_-]{24,}|sk-or-v1-[A-Za-z0-9]{24,}|sk-proj-[A-Za-z0-9_-]{24,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{36,}|AKIA[0-9A-Z]{16}|xox[bpoas]-[A-Za-z0-9-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|GOCSPX-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35}|1//0[A-Za-z0-9_-]{30,}|[0-9]{8,10}:AA[A-Za-z0-9_-]{33}'
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     case "$f" in

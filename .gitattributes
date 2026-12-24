@@ -4,3 +4,4 @@
 # einem neuen Rechner jeden Commit unmoeglich machen, inklusive der beiden
 # Automatiken (Task Scheduler, Obsidian-Git).
 00_INDEX/githooks/* text eol=lf
+*.sh text eol=lf
