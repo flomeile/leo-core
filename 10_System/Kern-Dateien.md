@@ -2,8 +2,8 @@
 titel: Kern-Dateien
 zweck: Legt fest, welche Dateien zum Grundgerüst gehören und bei einem Update ersetzt werden dürfen, und welche dir gehören
 type: systemdoku
-version: 6.6
-stand: 2026-12-01
+version: 6.7
+stand: 2026-12-24
 ---
 
 # Kern-Dateien: was ein Update anfassen darf
@@ -37,14 +37,14 @@ Diese Dateien sind Mechanik. Sie sind bei allen Nutzern identisch und sollen es 
 | `00_INDEX\scripts\lib\eingehaengt-ausschluss.ps1` | Findet eingehängte Repos, damit der Index sie als fremdes Repo markiert und der Health-Check sie nach den Regeln eines geteilten Repos prüft (Stand gegen das Original, tote Links) statt nach deinen (seit 4.5) |
 | `00_INDEX\scripts\eingehaengt-hook-tests.ps1` | Regressionsreihe für Hook, Einrichtung, Suchfreigabe und Linkprüfung, 35 Fälle, Pflicht vor und nach jeder Änderung an einem der drei (seit 4.5) |
 | `00_INDEX\scripts\eingehaengte-repos-aktuell.ps1` | Prüft bei jedem Sessionstart und spätestens alle 24 Stunden, ob die eingehängten Repos aktuell sind: zieht `main` per Fast-Forward nach, sperrt bei lokalen Änderungen, auseinandergelaufenem Stand, fehlendem Netz oder fehlendem Original (`AGENTS.md`, Abschnitt 1, Grundpflege; seit 4.7). Der Zeitstempel `10_System\eingehaengte-repos-last-run.txt`, den es schreibt, gehört dir und steht in der `.gitignore` |
-| `00_INDEX\scripts\eingehaengte-repos-aktuell-tests.ps1` | Regressionsreihe dafür mit echten Git-Repos, 13 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 4.7) |
+| `00_INDEX\scripts\eingehaengte-repos-aktuell-tests.ps1` | Regressionsreihe dafür mit echten Git-Repos, 15 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 4.7) |
 | `10_System\Pruefset-Vorlage.md` | Vorlage für das eigene Prüfset; die daraus angelegte `Pruefset.md` gehört dir und wird nie ersetzt (seit 1.18) |
 | `02_Skills\README.md` | Erklärt, was ein Skill ist |
 | `00_INDEX\scripts\build-index-geruest.ps1` | Index-Automatik |
 | `00_INDEX\scripts\health-check.ps1` | Prüfskript |
 | `00_INDEX\scripts\build-skill-wrapper.ps1` | Erzeugt die Skill-Zeiger für alle Werkzeuge (Abschnitt 11a) |
-| `00_INDEX\scripts\guard-workspace.ps1` | Schreib-Hälfte der Standardsperre: blockiert Schreibzugriffe ausserhalb des Arbeitsbereichs und der Freigaben, jeden Schreibversuch des Agenten an den beiden Freigabelisten, jeden Aufruf von `freigeben.ps1` und `sperre-haerten.ps1` aus einer Session, jede Anforderung von Adminrechten und erzeugte Ausgabeformate in Themenordnern (Abschnitte 5 und 18; Freigaben seit 5.0) |
-| `00_INDEX\scripts\guard-workspace-tests.ps1` | Regressionsreihe für die Schreib-Hälfte, 115 Fälle unter Windows, Pflicht vor und nach jeder Änderung am Hook oder an `00_INDEX\scripts\lib\arbeitsbereich.ps1` (seit 3.2; seit 3.3 mit eigener Reihe für macOS/Linux; seit 4.8 mit gemeinsamen Fällen für beide Plattformen und `-Exe powershell` für Windows PowerShell 5.1; seit 5.0 mit Freigaben, Unter-Sperren, Listen und Freigabebefehl) |
+| `00_INDEX\scripts\guard-workspace.ps1` | Schreib-Hälfte der Standardsperre: blockiert Schreibzugriffe ausserhalb des Arbeitsbereichs und der Freigaben, jeden Schreibversuch des Agenten an den beiden Freigabelisten, jeden Aufruf von `freigeben.ps1` und `sperre-haerten.ps1` aus einer Session, jede Anforderung von Adminrechten, geplante Tasks, Dienste und Autostart, kodierte Befehle (beides seit 6.7) und erzeugte Ausgabeformate in Themenordnern (Abschnitte 5 und 18; Freigaben seit 5.0) |
+| `00_INDEX\scripts\guard-workspace-tests.ps1` | Regressionsreihe für die Schreib-Hälfte, 171 Fälle unter Windows, nicht aus einer Kopie im Scratchpad zu fahren, Pflicht vor und nach jeder Änderung am Hook oder an `00_INDEX\scripts\lib\arbeitsbereich.ps1` (seit 3.2; seit 3.3 mit eigener Reihe für macOS/Linux; seit 4.8 mit gemeinsamen Fällen für beide Plattformen und `-Exe powershell` für Windows PowerShell 5.1; seit 5.0 mit Freigaben, Unter-Sperren, Listen und Freigabebefehl) |
 | `00_INDEX\scripts\lib\arbeitsbereich.ps1` | Gemeinsame Logik der Standardsperre für Lese- und Schreib-Hook, Freigabebefehl und Health-Check: die eingebauten Orte, die beiden Listen, die Pfaderkennung im Befehlstext und der Wortlaut der Sperrmeldung mit Freigabebefehl (Abschnitt 18, seit 5.0) |
 | `00_INDEX\scripts\freigeben.ps1` | Der Befehl, mit dem du selbst in deinem eigenen PowerShell-Fenster einen Ordner freigibst (er fragt jedes Mal nach der Stufe: nur Lesen oder Lesen und Schreiben), eine Freigabe zurücknimmst oder einen Unterordner wieder sperrst; verlangt eine Bestätigung an der Tastatur und committet die Änderung. Dein Agent kann ihn nicht ausführen (Abschnitt 18, seit 5.0) |
 | `00_INDEX\scripts\freigeben-tests.ps1` | Regressionsreihe für den Freigabebefehl und die Listen, 29 Fälle, unter `pwsh` und mit `powershell` zu fahren (seit 5.0) |
@@ -55,23 +55,23 @@ Diese Dateien sind Mechanik. Sie sind bei allen Nutzern identisch und sollen es 
 | `00_INDEX\scripts\guard-git.ps1` | Sperre gegen pauschales Stagen (`git add -A`, `--all`, `.`, seit 3.3), gegen Pushes auf den Standardzweig fremder Repos und auf Adressen statt Remotes, gegen schreibende `gh api`-Aufrufe am Pull Request vorbei und gegen jedes Mergen (`gh pr merge`, Merge über `gh api`, seit 6.0); als Hook wirksam in jedem Berechtigungsmodus (Abschnitt 12) |
 | `00_INDEX\scripts\guard-git-tests.ps1` | Regressionsreihe dafür mit Wegwerf-Repos, 129 Fälle (seit 3.3, seit 6.0 mit Push und Merge, seit dem Schlusstest von 6.0 mit Umgehungen über Starter, Einstellungen und Remotes) |
 | `00_INDEX\scripts\guard-mail.ps1` | Mailversand-Sperre: jede Mail aus einer Session geht nur über `lib\gmail-senden.py`, jeder andere Sendeweg ist blockiert (Abschnitt 16, seit 3.4) |
-| `00_INDEX\scripts\guard-mail-tests.ps1` | Regressionsreihe für die Mailversand-Sperre, 22 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 3.4) |
+| `00_INDEX\scripts\guard-mail-tests.ps1` | Regressionsreihe für die Mailversand-Sperre, 24 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 3.4) |
 | `00_INDEX\scripts\guard-fremdsysteme.ps1` | Sperre für Fremdsysteme: Schreiben in Google, Microsoft 365 und vergleichbare Dienste nur über ein Werkzeug mit Freigabefenster, Schlüsseldateien aus Schutzlisten, keine Schlüssel in Repos, Pflicht der Firmenschicht (Abschnitt 16, seit 6.0) |
 | `00_INDEX\scripts\guard-fremdsysteme-tests.ps1` | Regressionsreihe dafür, 86 Fälle (seit 6.0) |
 | `00_INDEX\scripts\guard-extern.ps1` | Connector-Sperre: Versenden (auch Posten und Einladen), Löschen, Teilen, Mergen und Schreiben in Google über einen Connector gesperrt, Freigabe nur durch den Besitzer (Abschnitt 16, seit 6.0) |
-| `00_INDEX\scripts\guard-extern-tests.ps1` | Regressionsreihe dafür, 36 Fälle (seit 6.0) |
+| `00_INDEX\scripts\guard-extern-tests.ps1` | Regressionsreihe dafür, 52 Fälle (seit 6.0) |
 | `00_INDEX\scripts\guard-finanzen.ps1` | Finanz-Sperre: Geldplattformen, gespeicherte Anmeldedaten, Webmail und Konto-Sicherheitsseiten gesperrt, Sicherheitsmails in Werkzeugausgaben ausgeblendet, Sicherheits-Audit beim Sessionstart und im Health-Check (Abschnitt 18, seit 6.1) |
 | `00_INDEX\scripts\guard-finanzen-tests.ps1` | Regressionsreihe dafür, 113 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.1) |
 | `00_INDEX\scripts\sicherheitsmail.json` | Muster für Sicherheitsmails (Einmalcodes, Anmelde- und Passwortlinks), gelesen von der Finanz-Sperre aus jeder Kopie der Sperren (seit 6.1) |
 | `00_INDEX\scripts\guard-fremdinhalt.ps1` | Fremd-Modus gegen eingeschleuste Anweisungen: nach fremdem Inhalt Rückfrage vor Abrufen auf Adressen aus dem fremden Text, vor Senden an fremde Hosts und vor Übernahmen in steuernde Dateien, Sammeldienste immer gesperrt, Suche nach eingeschleusten Anweisungen und Meldepflicht am Ende der Antwort (Abschnitt 16, seit 6.2) |
-| `00_INDEX\scripts\guard-fremdinhalt-tests.ps1` | Regressionsreihe dafür, 103 Fälle mit Wegwerf-Repo und nachgebauten Verläufen, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.2) |
+| `00_INDEX\scripts\guard-fremdinhalt-tests.ps1` | Regressionsreihe dafür, 183 Fälle mit Wegwerf-Repo und nachgebauten Verläufen, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.2) |
 | `00_INDEX\scripts\fremdinhalt.json` | Regeln des Fremd-Modus: Modus, was als fremd gilt, steuernde Dateien, Sammeldienste, Muster eingeschleuster Anweisungen; gelesen aus jeder Kopie der Sperren (seit 6.2) |
 | `00_INDEX\scripts\lib\schutzliste.ps1` | Liest die Schutzlisten der eingehängten Repos aus ihrer Fassung auf GitHub und prüft die Pflicht der Firmenschicht (seit 6.0) |
 | `00_INDEX\scripts\pruef-frontmatter.ps1` | Frontmatter-Prüfung nach jedem Schreiben: gibt ungültiges YAML im Frontmatter einer geschriebenen `.md` sofort zur Reparatur zurück und erinnert an `stand:`, wenn das Datum vor heute liegt (Abschnitte 5 und 7, seit 4.9) |
 | `00_INDEX\scripts\lib\frontmatter-pruefung.ps1` | Die Prüfregeln für Frontmatter, gemeinsam für den Hook und den Health-Check (Kategorie `Frontmatter`), damit beide dasselbe melden (seit 4.9) |
 | `00_INDEX\scripts\pruef-frontmatter-tests.ps1` | Regressionsreihe für Hook und Prüfregeln, 25 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 4.9) |
 | `00_INDEX\scripts\guard-read.ps1` | Lese-Hälfte der Standardsperre: blockiert in Read, Grep, Glob und den Shell-Werkzeugen das Lesen ausserhalb des Arbeitsbereichs und der Freigaben, die Unter-Sperren aus `00_INDEX\gesperrte-pfade.txt` und überall Zugangsdaten (`.env`, Schlüssel, `.ssh`, `.aws`, Token-Dateien) (Abschnitt 18, seit 3.8; Standardsperre seit 5.0) |
-| `00_INDEX\scripts\guard-read-tests.ps1` | Regressionsreihe für die Lese-Hälfte, 75 Fälle unter Windows, darunter Umlaute und Leerzeichen im Pfad (seit 3.8; seit 5.0 mit Freigaben und `-Exe powershell`) |
+| `00_INDEX\scripts\guard-read-tests.ps1` | Regressionsreihe für die Lese-Hälfte, 79 Fälle unter Windows, nicht aus einer Kopie im Scratchpad zu fahren, darunter Umlaute und Leerzeichen im Pfad (seit 3.8; seit 5.0 mit Freigaben und `-Exe powershell`) |
 | `00_INDEX\scripts\version-check.ps1` | Versionsprüfung ohne Modell: eingespielte Version gegen den neuesten Tag auf GitHub (seit 4.0); seit 5.3 als Hook beim Sessionstart, mit Netz höchstens einmal je 24 Stunden, mit dem Auftrag zum Einspielen bei Rückstand und den neuen Mitteilungen des Herausgebers (`AGENTS.md`, Abschnitt 1, Grundpflege). Von Hand oder als Rückfall ohne Hook eine Zeile Ausgabe plus je Mitteilung eine Zeile. Die beiden Zustandsdateien, die es schreibt (`10_System\version-check-last-run.txt` und `10_System\mitteilungen-last-run.txt`), gehören dir und stehen in der `.gitignore` |
 | `00_INDEX\scripts\version-check-tests.ps1` | Regressionsreihe dafür mit echten Git-Repos, 41 Fälle (Rückstand und aktuell, beide Modi, Widerspruch, kein Netz, 24-Stunden-Takt, Mitteilungen neu, gelesen, leer, nicht abrufbar, Repo des Herausgebers, Hook-Einrichtung für Windows und macOS/Linux samt Ergänzen und Reparieren des Eintrags), unter `pwsh` und mit `-Exe powershell` zu fahren (seit 5.3) |
 | `MITTEILUNGEN.md` | Die Mitteilungen des Herausgebers an alle Systeme auf diesem Kern. Gelesen wird sie von GitHub, nicht aus deiner Kopie; deine Kopie ist nur ein Abbild (seit 5.3) |
@@ -86,7 +86,8 @@ Diese Dateien sind Mechanik. Sie sind bei allen Nutzern identisch und sollen es 
 | `00_INDEX\scripts\findetest-fragen-beispiel.json` | Beispielsatz für den Findetest zu den Dateien des Grundgerüsts; dein eigener Satz steht in `findetest-fragen.json` (Kategorie C, seit 6.3) |
 | `00_INDEX\scripts\session-kosten.py` | Misst den Verbrauch aller lokalen Claude-Code-Sessions zu Listenpreisen und liefert dem Health-Check die Ausreisser (Abschnitt 13, seit 3.3); die Berichtsdatei, die dabei entsteht (`00_INDEX\session-kosten.md`), gehört dir |
 | `00_INDEX\scripts\weekly-diagnose.ps1` | Unbeaufsichtigte Wochendiagnose; bei jedem Lauf entsteht `10_System\health-check-report.txt`, und diese Berichtsdatei gehört dir (seit 1.19) |
-| `00_INDEX\githooks\pre-commit` | Schutz vor beschädigten Commits |
+| `00_INDEX\githooks\pre-commit` | Schutz vor beschädigten Commits und vor Zugangsschlüsseln im Commit |
+| `00_INDEX\scripts\pre-commit-tests.sh` | Regressionsreihe dafür in einem Wegwerf-Repo, 10 Fälle, Aufruf `sh 00_INDEX/scripts/pre-commit-tests.sh` (seit 6.7) |
 | `00_INDEX\githooks\pre-push` | Herausgeber-Gate: läuft vor jedem Push ein Prüfskript, wenn `git config leo.releaseGate` gesetzt ist; ohne den Wert tut der Hook nichts (seit 3.7) |
 | `.gitattributes` | Zeilenenden-Behandlung |
 | `README.md` | Was dieses Grundgerüst ist. Beschreibt die Mechanik, nicht dich |
