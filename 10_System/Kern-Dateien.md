@@ -61,7 +61,7 @@ Diese Dateien sind Mechanik. Sie sind bei allen Nutzern identisch und sollen es 
 | `00_INDEX\scripts\guard-extern.ps1` | Connector-Sperre: Versenden (auch Posten und Einladen), Löschen, Teilen, Mergen und Schreiben in Google über einen Connector gesperrt, Freigabe nur durch den Besitzer (Abschnitt 16, seit 6.0) |
 | `00_INDEX\scripts\guard-extern-tests.ps1` | Regressionsreihe dafür, 52 Fälle (seit 6.0) |
 | `00_INDEX\scripts\guard-finanzen.ps1` | Finanz-Sperre: Geldplattformen, gespeicherte Anmeldedaten, Webmail und Konto-Sicherheitsseiten gesperrt, Sicherheitsmails in Werkzeugausgaben ausgeblendet, Sicherheits-Audit beim Sessionstart und im Health-Check (Abschnitt 18, seit 6.1) |
-| `00_INDEX\scripts\guard-finanzen-tests.ps1` | Regressionsreihe dafür, 113 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.1) |
+| `00_INDEX\scripts\guard-finanzen-tests.ps1` | Regressionsreihe dafür, 124 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.1) |
 | `00_INDEX\scripts\sicherheitsmail.json` | Muster für Sicherheitsmails (Einmalcodes, Anmelde- und Passwortlinks), gelesen von der Finanz-Sperre aus jeder Kopie der Sperren (seit 6.1) |
 | `00_INDEX\scripts\guard-fremdinhalt.ps1` | Fremd-Modus gegen eingeschleuste Anweisungen: nach fremdem Inhalt Rückfrage vor Abrufen auf Adressen aus dem fremden Text, vor Senden an fremde Hosts und vor Übernahmen in steuernde Dateien, Sammeldienste immer gesperrt, Suche nach eingeschleusten Anweisungen und Meldepflicht am Ende der Antwort (Abschnitt 16, seit 6.2) |
 | `00_INDEX\scripts\guard-fremdinhalt-tests.ps1` | Regressionsreihe dafür, 183 Fälle mit Wegwerf-Repo und nachgebauten Verläufen, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.2) |

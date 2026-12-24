@@ -9,28 +9,32 @@
     "(code|\\btan|\\bpin|passcode|\\botp)\\b\\D{0,20}\\b\\d{4,8}\\b",
     "\\b(?=[A-Z0-9]*\\d)[A-Z0-9]{4,5}-(?=[A-Z0-9]*\\d)[A-Z0-9]{4,5}\\b",
     "https?://[^\\s\"'<>)]*[?&/=][A-Za-z0-9_\\-%.~]{24,}",
-    "\\b(klicken|klicke|click|tap|tippen)\\b.{0,80}\\b(link|button|schaltfl(\u00e4|ae|a)che|hier|here|below|unten)\\b"
+    "\\b(klicken|klicke|click|tap|tippen)\\b.{0,80}\\b(link|button|schaltfl(\u00e4|ae|a|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})che|hier|here|below|unten)\\b",
+    "\\b(?:use|enter|type)\\s+(?:the\\s+)?(?:code\\s+)?(?:\\d{3}[\\s-]?\\d{3}|\\d{4,8})\\b[^\\n]{0,30}\\b(?:to|for)\\s+(?:sign|log)[\\s-]?(?:in|on)",
+    "\\b(?:verwenden?|nutzen?|benutzen?|gib|geben)\\s+(?:sie\\s+)?(?:den\\s+code\\s+)?(?:\\d{3}[\\s-]?\\d{3}|\\d{4,8})\\b[^\\n]{0,30}\\b(?:um|zum|zur)\\b[^\\n]{0,60}(?:anmeld|anzumeld|einlogg|einzulogg|login)"
   ],
   "muster": [
     "(verification|security|sign[- ]?in|log[- ]?in|one[- ]?time|confirmation|authentication|authori[sz]ation|access|2fa|mfa|otp|backup|recovery)[- ]codes?\\b",
     "\\bpasscode\\b",
-    "(best(\u00e4|ae|a)tigungs|sicherheits|anmelde|einmal|verifizierungs|verifikations|login|zugangs|authentifizierungs|wiederherstellungs|freigabe|sms)-?codes?\\b",
-    "\\bcode\\s+(de\\s+(v(\u00e9|e)rification|s(\u00e9|e)curit(\u00e9|e)|connexion|confirmation)|di\\s+(verifica|sicurezza|accesso|conferma))",
+    "(best(\u00e4|ae|a|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})tigungs|sicherheits|anmelde|einmal|verifizierungs|verifikations|login|zugangs|authentifizierungs|wiederherstellungs|freigabe|sms)-?codes?\\b",
+    "\\bcode\\s+(de\\s+(v(\u00e9|e|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})rification|s(\u00e9|e|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})curit(\u00e9|e|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})|connexion|confirmation)|di\\s+(verifica|sicurezza|accesso|conferma))",
     "(einmal|one[- ]?time)[- ]?(passwort|password|pin|kennwort)",
     "\\b(m?tan|otp|pin)\\s*[:=]\\s*\\d{4,8}\\b",
     "\\b\\d{4,8}\\s+(is|ist)\\s+(your|ihr|dein)\\b",
     "\\b(your|ihr|dein)\\s+(code|pin)\\s*(is|lautet|ist)?\\s*[:=]?\\s*\\d{4,8}\\b",
     "(reset|change|recover|forgot(ten)?)\\s+(your\\s+)?password",
     "password\\s+(reset|recovery)",
-    "(passwort|kennwort)\\s+(zur(\u00fc|ue|u)cksetzen|vergessen|neu\\s+(setzen|vergeben)|wiederherstellen)",
-    "(neues|tempor(\u00e4|ae|a)res|vorl(\u00e4|ae|a)ufiges|initiales)\\s+(passwort|kennwort)",
+    "(passwort|kennwort)\\s+(zur(\u00fc|ue|u|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})cksetzen|vergessen|neu\\s+(setzen|vergeben)|wiederherstellen)",
+    "(neues|tempor(\u00e4|ae|a|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})res|vorl(\u00e4|ae|a|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})ufiges|initiales)\\s+(passwort|kennwort)",
     "(temporary|new|initial)\\s+password\\s*(is|:)",
-    "mot\\s+de\\s+passe\\s+(oubli(\u00e9|e)|temporaire)",
+    "mot\\s+de\\s+passe\\s+(oubli(\u00e9|e|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})|temporaire)",
     "(magic|sign[- ]?in|log[- ]?in|one[- ]?click)\\s+link",
     "(anmelde|login)-?link",
     "(verify|confirm)\\s+(your\\s+)?(e-?mail|identity|sign[- ]?in|login|device|account)",
-    "(e-?mail-?adresse|identit(\u00e4|ae|a)t|anmeldung|ger(\u00e4|ae|a)t|konto)\\s+(best(\u00e4|ae|a)tigen|verifizieren)",
-    "(recovery|backup|wiederherstellungs)[- ]?(schl(\u00fc|ue|u)ssel|key|phrase)",
-    "(seed|recovery)\\s+phrase"
+    "(e-?mail-?adresse|identit(\u00e4|ae|a|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})t|anmeldung|ger(\u00e4|ae|a|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})t|konto)\\s+(best(\u00e4|ae|a|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})tigen|verifizieren)",
+    "(recovery|backup|wiederherstellungs)[- ]?(schl(\u00fc|ue|u|[aoue]?[^\\x00-\\x7F]{1,3}|\\?|&[a-z]{2,8};|&#x?[0-9a-f]{2,5};|(?:=[0-9a-f]{2}){1,3}|(?:%[0-9a-f]{2}){1,3})ssel|key|phrase)",
+    "(seed|recovery)\\s+phrase",
+    "\\b(?:use|enter|type)\\s+(?:the\\s+)?(?:code\\s+)?(?:\\d{3}[\\s-]?\\d{3}|\\d{4,8})\\b[^\\n]{0,30}\\b(?:to|for)\\s+(?:sign|log)[\\s-]?(?:in|on)",
+    "\\b(?:verwenden?|nutzen?|benutzen?|gib|geben)\\s+(?:sie\\s+)?(?:den\\s+code\\s+)?(?:\\d{3}[\\s-]?\\d{3}|\\d{4,8})\\b[^\\n]{0,30}\\b(?:um|zum|zur)\\b[^\\n]{0,60}(?:anmeld|anzumeld|einlogg|einzulogg|login)"
   ]
 }

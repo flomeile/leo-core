@@ -15,6 +15,7 @@ $sep = [IO.Path]::DirectorySeparatorChar
 $basis = Join-Path ([IO.Path]::GetTempPath()) ('fremdinhalt-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $basis | Out-Null
 $utf8 = New-Object Text.UTF8Encoding($false)
+$OutputEncoding = $utf8   # Claude Code liefert UTF-8; 5.1 schickt sonst ASCII und macht aus Sonderzeichen Fragezeichen (seit 6.7)
 $orig = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fremdinhalt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $ok = 0; $fail = 0; $nr = 0
 
