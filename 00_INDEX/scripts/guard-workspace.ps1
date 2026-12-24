@@ -189,7 +189,7 @@ function Test-FreigebenAufruf([string]$cmd, [string]$skriptRx = 'freigeben\.ps1'
         $s = $seg.Trim()
         if ($s -notmatch ('(?i)' + $skriptRx)) { continue }
         # sperre-haerten.ps1 -Pruefen zeigt nur den Stand und aendert nichts; das darf der Agent.
-        if ($skriptRx -like 'sperre*' -and $s -match '(?i)\s-Pruefen\b' -and $s -notmatch '(?i)\s-(Entfernen|NurListen|Sandbox|Ziel|Erhoeht|Protokoll)\b') { continue }
+        if ($skriptRx -like 'sperre*' -and $s -match '(?i)\s-Pruefen\b' -and $s -notmatch '(?i)\s-(Entfernen|Zurueck|NurListen|Sandbox|Ziel|Erhoeht|Protokoll)\b') { continue }
         if ($s -match $erlaubt) { continue }
         return $true
     }

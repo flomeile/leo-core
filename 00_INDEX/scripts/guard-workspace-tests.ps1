@@ -220,6 +220,7 @@ $freigabeFaelle = @(
     @{ n = "88 sperre-haerten.ps1 git add"; erw = "PASS"; tool = "Bash"; cmd = "git add 00_INDEX/scripts/sperre-haerten.ps1" }
     @{ n = "90 sperre-haerten -Pruefen";    erw = "PASS"; tool = "PowerShell"; cmd = "powershell -NoProfile -File 00_INDEX\scripts\sperre-haerten.ps1 -Pruefen" }
     @{ n = "91 -Pruefen mit -Entfernen";    erw = "DENY"; tool = "PowerShell"; cmd = "powershell -NoProfile -File 00_INDEX\scripts\sperre-haerten.ps1 -Pruefen -Entfernen" }
+    @{ n = "91b sperre-haerten -Zurueck";   erw = "DENY"; tool = "PowerShell"; cmd = "powershell -NoProfile -File 00_INDEX\scripts\sperre-haerten.ps1 -Pruefen -Zurueck" }
     @{ n = "89 hooks-einrichten erlaubt";   erw = "PASS"; tool = "PowerShell"; cmd = "powershell -NoProfile -File 00_INDEX\scripts\hooks-einrichten.ps1 -Pruefen" }
 )
 if ($isWindowsHost) {

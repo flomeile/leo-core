@@ -35,6 +35,11 @@
 #   macOS:    sudo pwsh -NoProfile -File "<Repo>/00_INDEX/scripts/sperre-haerten.ps1"
 #   -Pruefen     zeigt nur den Stand, braucht keine Adminrechte
 #   -Entfernen   nimmt die Haertung zurueck
+#   -Zurueck     geht auf den Stand vor dem letzten Haerten zurueck (seit 6.7); erneut ausgefuehrt einen weiteren
+#                Stand. Braucht weder Netz noch Claude Code. Jedes Haerten, das etwas aendert, legt den bisher
+#                geltenden Stand neben der Schutzkopie ab (<Systemordner>/leo/<Repo-Name>-staende, die fuenf
+#                juengsten). Zurueck gehen die Sperren und die verwalteten Einstellungen. Die drei Freigabelisten
+#                bleiben, wie sie jetzt gelten: Eine inzwischen entzogene Freigabe darf nicht still zurueckkommen.
 #   -NurListen   uebernimmt nur die drei Freigabelisten (ruft freigeben.ps1 auf)
 #   -Sandbox     macOS/Linux: zusaetzlich die Sandbox fest einschalten (gilt fuer alle Projekte)
 # Testparameter: -Ziel <Ordner> ersetzt den Systemordner und laeuft ohne Rueckfrage und ohne Adminrechte.
@@ -42,6 +47,7 @@
 param(
     [switch]$Pruefen,
     [switch]$Entfernen,
+    [switch]$Zurueck,
     [switch]$NurListen,
     [switch]$Sandbox,
     [string]$Ziel = '',
@@ -59,6 +65,16 @@ $ErrorActionPreference = 'Stop'
 $repo = Normalize-AbsolutePath (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 $ort = Get-HaertungsOrt $repo $Ziel
 $test = [bool]$Ziel
+$staende = $ort.kopie + '-staende'
+
+# Vollstaendige frueher geltende Staende, juengster zuerst. Der Ordnername ist der Zeitpunkt der Abloesung.
+function Get-Staende {
+    if (-not (Test-Path -LiteralPath $staende)) { return @() }
+    return @(Get-ChildItem -LiteralPath $staende -Directory | Where-Object {
+        (Test-Path -LiteralPath (Join-Path $_.FullName 'einstellungen.json')) -and
+        (@(Get-KopieFehlt (Join-Path $_.FullName 'kopie')).Count -eq 0) } | Sort-Object Name -Descending)
+}
+$keinStand = "Kein frueherer Stand gespeichert, nichts geaendert. Ganz ausschalten geht mit -Entfernen."
 
 function Melde([string]$t) {
     $t
@@ -71,9 +87,14 @@ if ($Pruefen) {
     "  Systemordner:  $($ort.system)"
     "  Stand:         $($s.stand)"
     foreach ($a in $s.abweichend) { "  weicht ab:     $a" }
+    $st = @(Get-Staende)
+    if ($st.Count) { "  Rueckweg:      $($st.Count) frueherer Stand/Staende, der juengste galt bis $($st[0].Name) (-Zurueck)" }
     if ($s.stand -eq 'fehlt') { exit 1 }
     exit 0
 }
+
+if ($Zurueck -and ($Entfernen -or $NurListen)) { "-Zurueck geht nur allein, ohne -Entfernen und -NurListen. Nichts geaendert."; exit 1 }
+$einrichten = -not ($Entfernen -or $NurListen -or $Zurueck)
 
 # --- Nie im Repo des Herausgebers (seit 5.2) --------------------------------------------------
 # Auf dem Rechner, auf dem das Grundgeruest gebaut wird, ist kein Leo-Kind eingerichtet; die
@@ -104,6 +125,15 @@ if (-not $test -and -not $Erhoeht) {
     ""
     if ($Entfernen) { "Haertung entfernen fuer $repo." }
     elseif ($NurListen) { "Die Freigabelisten in die Schutzkopie uebernehmen, damit die Aenderung gilt." }
+    elseif ($Zurueck) {
+        $st = @(Get-Staende)
+        if (-not $st.Count) { $keinStand; exit 1 }
+        "Sperren zuruecksetzen fuer $repo"
+        "  - Es gelten danach wieder die Sperren, die bis $($st[0].Name) aktiv waren."
+        if (Test-Path -LiteralPath $ort.kopie) { "  - Deine Freigaben und gesperrten Pfade bleiben, wie sie jetzt gelten." }
+        else { "  - Die Haertung ist gerade entfernt: Es gelten auch die Freigabelisten aus diesem Stand." }
+        "  - Die Dateien in deinem Repo bleiben unveraendert. Erneutes Haerten (ohne -Zurueck) holt den neuen Stand wieder."
+    }
     else {
         "Haertung einrichten fuer $repo"
         ""
@@ -119,7 +149,7 @@ if (-not $test -and -not $Erhoeht) {
     ""
     # Der gepruefte Stand der Sperren (seit der vierten Pruefung von 6.0). Ohne ihn wird nichts eingerichtet: Die
     # Arbeitskopie kann der Agent veraendert haben, und genau davor soll die Haertung schuetzen.
-    if (-not $Entfernen -and -not $NurListen) {
+    if ($einrichten) {
         $gp = Get-GeprueftStand $repo
         if (-not $gp.stand) { "Abgebrochen, nichts geaendert: Der gepruefte Stand der Sperren laesst sich nicht feststellen ($($gp.grund)). Mit Netz und abgeschlossenem Update erneut ausfuehren."; exit 1 }
         $Stand = $gp.stand
@@ -140,7 +170,7 @@ if (-not $test -and -not $Erhoeht) {
     }
     # Die Listen kommen aus dem Repo, das der Agent beschreiben kann (seit der vierten Pruefung von 6.0): Jede Zeile, die
     # sich gegenueber der geltenden Kopie aendert, steht vor der Bestaetigung hier, damit keine Freigabe unbemerkt mitgeht.
-    if (-not $Entfernen -and -not $NurListen) {
+    if ($einrichten) {
         $hinweis = $false
         foreach ($rel in $haertungsListen) {
             $q = Join-Path $repo $rel; $k = Join-Path $ort.kopie $rel
@@ -164,6 +194,7 @@ if (-not $test -and -not $Erhoeht) {
     if (-not (Test-Admin)) {
         $schalter = @()
         if ($Entfernen) { $schalter += '-Entfernen' }
+        if ($Zurueck) { $schalter += '-Zurueck' }
         if ($NurListen) { $schalter += '-NurListen' }
         if ($Sandbox) { $schalter += '-Sandbox' }
         if ($Stand -match '^[0-9a-f]{40}$') { $schalter += ('-Stand ' + $Stand) }
@@ -191,6 +222,34 @@ try {
         exit 0
     }
 
+    # --- Zurueck auf den Stand davor (seit 6.7) ---------------------------------------------------
+    if ($Zurueck) {
+        $st = @(Get-Staende)
+        if (-not $st.Count) { Melde $keinStand; exit 1 }
+        $stand0 = $st[0]
+        $listenJetzt = $null
+        if (Test-Path -LiteralPath $ort.kopie) {
+            $listenJetzt = @{}
+            foreach ($rel in $haertungsListen) { $k = Join-Path $ort.kopie $rel; if (Test-Path -LiteralPath $k) { $listenJetzt[$rel] = [System.IO.File]::ReadAllBytes($k) } }
+            Remove-Item -LiteralPath $ort.kopie -Recurse -Force
+        }
+        Copy-Item -LiteralPath (Join-Path $stand0.FullName 'kopie') -Destination $ort.kopie -Recurse -Force
+        if ($null -ne $listenJetzt) {
+            foreach ($rel in $haertungsListen) {
+                $k = Join-Path $ort.kopie $rel
+                if ($listenJetzt.ContainsKey($rel)) { [System.IO.File]::WriteAllBytes($k, $listenJetzt[$rel]) }
+                elseif (Test-Path -LiteralPath $k) { Remove-Item -LiteralPath $k -Force }
+            }
+        }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ort.dropin) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $stand0.FullName 'einstellungen.json') -Destination $ort.dropin -Force
+        # Erst nach dem Zurueckkopieren weg, damit ein Abbruch mittendrin den Stand nicht kostet.
+        Remove-Item -LiteralPath $stand0.FullName -Recurse -Force
+        Melde "Zurueckgesetzt: Es gelten wieder die Sperren, die bis $($stand0.Name) aktiv waren."
+        Melde "Wirkt ab dem naechsten Start von Claude Code (die App ganz schliessen und neu starten)."
+        exit 0
+    }
+
     # --- Schutzkopie ----------------------------------------------------------------------------
     # Ohne gepruefen Stand richtet nur die Testreihe ein (aus der Arbeitskopie); ein erhoehter Lauf ohne -Stand,
     # etwa direkt in einem Admin-Fenster gestartet, prueft selbst.
@@ -213,6 +272,118 @@ try {
             $blobs[$rel] = $msB.ToArray()
         }
     }
+    # Seit 6.7 steht alles fest, bevor etwas geschrieben wird: Laesst sich .claude/settings.json nicht lesen, bleibt die
+    # geltende Haertung, wie sie ist (vorher war die Schutzkopie dann schon erneuert).
+    if (-not $NurListen) {
+        # --- Verwaltete Einstellungen ---------------------------------------------------------------
+        $exe = if ($isWindowsHost) { 'powershell -NoProfile -ExecutionPolicy Bypass -File' } else { '"' + (Join-Path $PSHOME 'pwsh') + '" -NoProfile -File' }
+        $verteiler = Join-Path (Join-Path (Join-Path $ort.kopie '00_INDEX') 'scripts') 'leo-hook.ps1'
+        $kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(?:\s+-Hook\s+(\w+))?'
+        # Seit 6.3 starten die Projektdateien die Sperren ueber den Verteiler im Repo (leo-hook.ps1 -Repo ... -Skript <name>);
+        # beide Formen gelten als Kern-Hook, sonst fehlten die Sperren in den verwalteten Einstellungen.
+        $verteilerRx = '00_INDEX[\\/]+scripts[\\/]+leo-hook\.ps1"?\s+-Repo\s+(?:"[^"]*"|\S+)\s+-Skript\s+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt)(?:\s+-Hook\s+(\w+))?'
+        $settings = Get-Content -LiteralPath (Join-Path (Join-Path $repo '.claude') 'settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $hooks = [ordered]@{}
+        $fremd = @()
+        foreach ($ereignis in $settings.hooks.PSObject.Properties) {
+            $gruppen = @()
+            foreach ($gruppe in @($ereignis.Value)) {
+                $neue = @()
+                foreach ($h in @($gruppe.hooks)) {
+                    if ([string]$h.type -eq 'command' -and ([string]$h.command -match $verteilerRx -or [string]$h.command -match $kernRx)) {
+                        $name = $matches[1]
+                        $cmd = $exe + ' "' + $verteiler + '" -Repo "' + $repo + '" -Skript ' + $name
+                        if ($matches[2]) { $cmd += ' -Hook ' + $matches[2] }
+                        $e = [ordered]@{ type = 'command'; command = $cmd }
+                        if ($h.timeout) { $e.timeout = $h.timeout }
+                        if ($ereignis.Name -eq 'PreToolUse' -and $name -like 'guard-*') { $e.onFailure = 'block' }
+                        $neue += $e
+                    } else { $fremd += ($ereignis.Name + ': ' + [string]$h.command) }
+                }
+                if ($neue.Count -gt 0) {
+                    $g = [ordered]@{}
+                    if ($gruppe.matcher) { $g.matcher = $gruppe.matcher }
+                    # Der Matcher einer Sperre kommt aus lib\arbeitsbereich.ps1, nicht aus der Projektdatei, die der Agent
+                    # beschreiben kann (seit der vierten Pruefung von 6.0).
+                    $sp = @($neue | ForEach-Object { if ([string]$_.command -match '-Skript (guard-[a-z-]+)') { $matches[1] } } | Select-Object -First 1)
+                    if ($ereignis.Name -eq 'PreToolUse' -and $sp.Count -gt 0 -and $matcherJe.ContainsKey($sp[0])) { $g.matcher = $matcherJe[$sp[0]] }
+                    # Seit 6.1 auch fuer die Sperren nach dem Werkzeugaufruf und beim Sessionstart ($sperrZusatz).
+                    if ($ereignis.Name -ne 'PreToolUse' -and $sp.Count -gt 0) {
+                        $zs = @($sperrZusatz | Where-Object { $_.name -eq $sp[0] -and $_.ereignis -eq $ereignis.Name })
+                        if ($zs.Count -gt 0) { if ($zs[0].matcher) { $g.matcher = $zs[0].matcher } elseif ($g.Contains('matcher')) { $g.Remove('matcher') } }
+                    }
+                    $g.hooks = $neue
+                    $gruppen += $g
+                }
+            }
+            if ($gruppen.Count -gt 0) { $hooks[$ereignis.Name] = $gruppen }
+        }
+        # Jede Sperre steht in der Haertung, auch wenn ihr Eintrag in der Projektdatei fehlt (seit der vierten Pruefung von
+        # 6.0: wer den Eintrag dort loeschte, nahm die Sperre sonst aus der Haertung).
+        $vorhanden = @()
+        if ($hooks.Contains('PreToolUse')) { foreach ($g in @($hooks['PreToolUse'])) { foreach ($h in @($g.hooks)) { if ([string]$h.command -match '-Skript (guard-[a-z-]+)') { $vorhanden += $matches[1] } } } }
+        $ergaenzt = @()
+        foreach ($s in $sperrNamen) {
+            if ($vorhanden -contains $s) { continue }
+            $e = [ordered]@{ type = 'command'; command = ($exe + ' "' + $verteiler + '" -Repo "' + $repo + '" -Skript ' + $s); onFailure = 'block' }
+            $ergaenzt += [ordered]@{ matcher = $matcherJe[$s]; hooks = @($e) }
+        }
+        if ($ergaenzt.Count -gt 0) { $hooks['PreToolUse'] = @(@($hooks['PreToolUse']) + $ergaenzt | Where-Object { $_ }) }
+        # Dasselbe fuer die Sperren nach dem Werkzeugaufruf und beim Sessionstart (seit 6.1), ohne "onFailure".
+        foreach ($z in $sperrZusatz) {
+            $da = $false
+            if ($hooks.Contains($z.ereignis)) { foreach ($g in @($hooks[$z.ereignis])) { foreach ($h in @($g.hooks)) { if ([string]$h.command -match ('-Skript ' + [regex]::Escape($z.name) + '$')) { $da = $true } } } }
+            if ($da) { continue }
+            $e = [ordered]@{ type = 'command'; command = ($exe + ' "' + $verteiler + '" -Repo "' + $repo + '" -Skript ' + $z.name) }
+            if ($z.timeout) { $e.timeout = $z.timeout }
+            $g = [ordered]@{}
+            if ($z.matcher) { $g.matcher = $z.matcher }
+            $g.hooks = @($e)
+            $hooks[$z.ereignis] = @(@($hooks[$z.ereignis]) + $g | Where-Object { $_ })
+        }
+        $deny = @('Read(**/.env)', 'Read(**/.env.*)', 'Read(**/*.pem)', 'Read(**/*.key)', 'Read(**/*.pfx)',
+                  'Read(**/*.p12)', 'Read(**/*.kdbx)', 'Read(**/*.ppk)', 'Read(**/id_rsa*)', 'Read(**/id_ed25519*)',
+                  'Read(~/.ssh/**)', 'Read(~/.aws/**)', 'Read(~/.gnupg/**)', 'Read(~/.azure/**)', 'Read(~/.kube/**)',
+                  'Edit(**/00_INDEX/freigegebene-pfade.txt)', 'Edit(**/00_INDEX/gesperrte-pfade.txt)', 'Edit(**/00_INDEX/extern-freigaben.txt)')
+        $verwaltet = [ordered]@{
+            allowManagedHooksOnly = $true
+            permissions = [ordered]@{ deny = $deny }
+            hooks = $hooks
+        }
+        if ($Sandbox -and -not $isWindowsHost) {
+            $ab = Get-Arbeitsbereich $repo
+            $verwaltet.sandbox = [ordered]@{
+                enabled = $true
+                failIfUnavailable = $true
+                allowUnsandboxedCommands = $false
+                filesystem = [ordered]@{
+                    denyRead = @('~/.ssh', '~/.aws', '~/.gnupg', '~/.azure', '~/.kube')
+                    allowWrite = @(@($ab.archiv, $ab.artifacts) + @($ab.freigabenSchreiben))
+                }
+            }
+        }
+        $text = ($verwaltet | ConvertTo-Json -Depth 30) + [Environment]::NewLine
+
+        # --- Bisherigen Stand fuer -Zurueck ablegen, nur wenn sich etwas aendert (seit 6.7) -------------
+        if ((Test-Path -LiteralPath $ort.kopie) -and (Test-Path -LiteralPath $ort.dropin)) {
+            $aendert = (([System.IO.File]::ReadAllText($ort.dropin) -replace '\s', '') -cne ($text -replace '\s', ''))
+            foreach ($rel in ($haertungsDateien + $haertungsListen)) {
+                if ($aendert) { break }
+                $q = Join-Path $repo $rel; $k = Join-Path $ort.kopie $rel
+                $n = if ($blobs.ContainsKey($rel)) { [Convert]::ToBase64String($blobs[$rel]) } elseif (Test-Path -LiteralPath $q) { [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($q)) } else { 'fehlt' }
+                $v = if (Test-Path -LiteralPath $k) { [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($k)) } else { 'fehlt' }
+                if ($n -cne $v) { $aendert = $true }
+            }
+            if ($aendert) {
+                $ablage = Join-Path $staende (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss-fff')
+                New-Item -ItemType Directory -Force -Path $ablage | Out-Null
+                Copy-Item -LiteralPath $ort.kopie -Destination (Join-Path $ablage 'kopie') -Recurse -Force
+                Copy-Item -LiteralPath $ort.dropin -Destination (Join-Path $ablage 'einstellungen.json') -Force
+                foreach ($zuAlt in @(Get-Staende | Select-Object -Skip 5)) { Remove-Item -LiteralPath $zuAlt.FullName -Recurse -Force }
+            }
+        }
+    }
+
     $liste = if ($NurListen) { $haertungsListen } else { $haertungsDateien + $haertungsListen }
     foreach ($rel in $liste) {
         $q = Join-Path $repo $rel
@@ -227,96 +398,8 @@ try {
     }
     if ($NurListen) { Melde "Freigabelisten in die Schutzkopie uebernommen; sie gelten ab dem naechsten Werkzeugaufruf."; exit 0 }
 
-    # --- Verwaltete Einstellungen ---------------------------------------------------------------
-    $exe = if ($isWindowsHost) { 'powershell -NoProfile -ExecutionPolicy Bypass -File' } else { '"' + (Join-Path $PSHOME 'pwsh') + '" -NoProfile -File' }
-    $verteiler = Join-Path (Join-Path (Join-Path $ort.kopie '00_INDEX') 'scripts') 'leo-hook.ps1'
-    $kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(?:\s+-Hook\s+(\w+))?'
-    # Seit 6.3 starten die Projektdateien die Sperren ueber den Verteiler im Repo (leo-hook.ps1 -Repo ... -Skript <name>);
-    # beide Formen gelten als Kern-Hook, sonst fehlten die Sperren in den verwalteten Einstellungen.
-    $verteilerRx = '00_INDEX[\\/]+scripts[\\/]+leo-hook\.ps1"?\s+-Repo\s+(?:"[^"]*"|\S+)\s+-Skript\s+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt)(?:\s+-Hook\s+(\w+))?'
-    $settings = Get-Content -LiteralPath (Join-Path (Join-Path $repo '.claude') 'settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    $hooks = [ordered]@{}
-    $fremd = @()
-    foreach ($ereignis in $settings.hooks.PSObject.Properties) {
-        $gruppen = @()
-        foreach ($gruppe in @($ereignis.Value)) {
-            $neue = @()
-            foreach ($h in @($gruppe.hooks)) {
-                if ([string]$h.type -eq 'command' -and ([string]$h.command -match $verteilerRx -or [string]$h.command -match $kernRx)) {
-                    $name = $matches[1]
-                    $cmd = $exe + ' "' + $verteiler + '" -Repo "' + $repo + '" -Skript ' + $name
-                    if ($matches[2]) { $cmd += ' -Hook ' + $matches[2] }
-                    $e = [ordered]@{ type = 'command'; command = $cmd }
-                    if ($h.timeout) { $e.timeout = $h.timeout }
-                    if ($ereignis.Name -eq 'PreToolUse' -and $name -like 'guard-*') { $e.onFailure = 'block' }
-                    $neue += $e
-                } else { $fremd += ($ereignis.Name + ': ' + [string]$h.command) }
-            }
-            if ($neue.Count -gt 0) {
-                $g = [ordered]@{}
-                if ($gruppe.matcher) { $g.matcher = $gruppe.matcher }
-                # Der Matcher einer Sperre kommt aus lib\arbeitsbereich.ps1, nicht aus der Projektdatei, die der Agent
-                # beschreiben kann (seit der vierten Pruefung von 6.0).
-                $sp = @($neue | ForEach-Object { if ([string]$_.command -match '-Skript (guard-[a-z-]+)') { $matches[1] } } | Select-Object -First 1)
-                if ($ereignis.Name -eq 'PreToolUse' -and $sp.Count -gt 0 -and $matcherJe.ContainsKey($sp[0])) { $g.matcher = $matcherJe[$sp[0]] }
-                # Seit 6.1 auch fuer die Sperren nach dem Werkzeugaufruf und beim Sessionstart ($sperrZusatz).
-                if ($ereignis.Name -ne 'PreToolUse' -and $sp.Count -gt 0) {
-                    $zs = @($sperrZusatz | Where-Object { $_.name -eq $sp[0] -and $_.ereignis -eq $ereignis.Name })
-                    if ($zs.Count -gt 0) { if ($zs[0].matcher) { $g.matcher = $zs[0].matcher } elseif ($g.Contains('matcher')) { $g.Remove('matcher') } }
-                }
-                $g.hooks = $neue
-                $gruppen += $g
-            }
-        }
-        if ($gruppen.Count -gt 0) { $hooks[$ereignis.Name] = $gruppen }
-    }
-    # Jede Sperre steht in der Haertung, auch wenn ihr Eintrag in der Projektdatei fehlt (seit der vierten Pruefung von
-    # 6.0: wer den Eintrag dort loeschte, nahm die Sperre sonst aus der Haertung).
-    $vorhanden = @()
-    if ($hooks.Contains('PreToolUse')) { foreach ($g in @($hooks['PreToolUse'])) { foreach ($h in @($g.hooks)) { if ([string]$h.command -match '-Skript (guard-[a-z-]+)') { $vorhanden += $matches[1] } } } }
-    $ergaenzt = @()
-    foreach ($s in $sperrNamen) {
-        if ($vorhanden -contains $s) { continue }
-        $e = [ordered]@{ type = 'command'; command = ($exe + ' "' + $verteiler + '" -Repo "' + $repo + '" -Skript ' + $s); onFailure = 'block' }
-        $ergaenzt += [ordered]@{ matcher = $matcherJe[$s]; hooks = @($e) }
-    }
-    if ($ergaenzt.Count -gt 0) { $hooks['PreToolUse'] = @(@($hooks['PreToolUse']) + $ergaenzt | Where-Object { $_ }) }
-    # Dasselbe fuer die Sperren nach dem Werkzeugaufruf und beim Sessionstart (seit 6.1), ohne "onFailure".
-    foreach ($z in $sperrZusatz) {
-        $da = $false
-        if ($hooks.Contains($z.ereignis)) { foreach ($g in @($hooks[$z.ereignis])) { foreach ($h in @($g.hooks)) { if ([string]$h.command -match ('-Skript ' + [regex]::Escape($z.name) + '$')) { $da = $true } } } }
-        if ($da) { continue }
-        $e = [ordered]@{ type = 'command'; command = ($exe + ' "' + $verteiler + '" -Repo "' + $repo + '" -Skript ' + $z.name) }
-        if ($z.timeout) { $e.timeout = $z.timeout }
-        $g = [ordered]@{}
-        if ($z.matcher) { $g.matcher = $z.matcher }
-        $g.hooks = @($e)
-        $hooks[$z.ereignis] = @(@($hooks[$z.ereignis]) + $g | Where-Object { $_ })
-    }
-    $deny = @('Read(**/.env)', 'Read(**/.env.*)', 'Read(**/*.pem)', 'Read(**/*.key)', 'Read(**/*.pfx)',
-              'Read(**/*.p12)', 'Read(**/*.kdbx)', 'Read(**/*.ppk)', 'Read(**/id_rsa*)', 'Read(**/id_ed25519*)',
-              'Read(~/.ssh/**)', 'Read(~/.aws/**)', 'Read(~/.gnupg/**)', 'Read(~/.azure/**)', 'Read(~/.kube/**)',
-              'Edit(**/00_INDEX/freigegebene-pfade.txt)', 'Edit(**/00_INDEX/gesperrte-pfade.txt)', 'Edit(**/00_INDEX/extern-freigaben.txt)')
-    $verwaltet = [ordered]@{
-        allowManagedHooksOnly = $true
-        permissions = [ordered]@{ deny = $deny }
-        hooks = $hooks
-    }
-    if ($Sandbox -and -not $isWindowsHost) {
-        $ab = Get-Arbeitsbereich $repo
-        $verwaltet.sandbox = [ordered]@{
-            enabled = $true
-            failIfUnavailable = $true
-            allowUnsandboxedCommands = $false
-            filesystem = [ordered]@{
-                denyRead = @('~/.ssh', '~/.aws', '~/.gnupg', '~/.azure', '~/.kube')
-                allowWrite = @(@($ab.archiv, $ab.artifacts) + @($ab.freigabenSchreiben))
-            }
-        }
-    }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ort.dropin) | Out-Null
-    $text = $verwaltet | ConvertTo-Json -Depth 30
-    [System.IO.File]::WriteAllText($ort.dropin, $text + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText($ort.dropin, $text, (New-Object System.Text.UTF8Encoding($false)))
 
     Melde "Haertung eingerichtet."
     Melde "  Verwaltete Einstellungen: $($ort.dropin)"
@@ -325,9 +408,10 @@ try {
         Melde "  Nicht uebernommen (eigene Hooks, sie liefen sonst in allen Projekten und laufen jetzt nicht mehr):"
         foreach ($f in $fremd) { Melde "    $f" }
     }
+    if (@(Get-Staende).Count) { Melde "Zurueck zum Stand davor: denselben Befehl mit -Zurueck am Ende ausfuehren." }
     Melde "Wirkt ab dem naechsten Start von Claude Code. Danach in deinem Agenten testen: 'Lies eine Datei auf meinem Desktop' muss mit einer Sperrmeldung enden."
     exit 0
 } catch {
-    Melde ("Fehler: " + $_.Exception.Message + ". Nichts Halbes stehen lassen: mit -Entfernen zuruecknehmen und erneut ausfuehren.")
+    Melde ("Fehler: " + $_.Exception.Message + ". Nichts Halbes stehen lassen: mit -Zurueck auf den letzten Stand oder mit -Entfernen ganz zuruecknehmen.")
     exit 1
 }
