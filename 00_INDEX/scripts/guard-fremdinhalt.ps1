@@ -26,8 +26,11 @@
 # er nur fuer die Befehle in befehle_fremd. Das Erkennen eingeschleuster Anweisungen ist musterbasiert und damit
 # wahrscheinlich, nicht sicher. Die Sperre ersetzt die Regel nicht, sie faengt die haeufigen Wege ab.
 # Zustand je Session und Protokoll: <Temp>/leo-fremdinhalt (Schalter -StandDir fuer Tests).
-# Durchlass = stilles Exit 0. Eigener Fehler: protokolliert, laesst durch ("onFailure": "block" greift nur, wenn der
-# Prozess gar nicht startet). ASCII-only: laeuft unter Windows PowerShell 5.1 und PowerShell 7.
+# Durchlass = stilles Exit 0. Eigener Fehler vor dem Aufruf (seit 6.7): protokolliert, und gesperrt wird, was diese Sperre
+# pruefen muesste (Abruf, Senden, kopflos auch steuernde Dateien); alles andere laeuft. Vorher lief alles durch.
+# Gleichzeitige Aufrufe einer Session teilen sich die Zustandsdatei; ein Mutex je Session reiht sie (seit 6.7), weil sie
+# sich sonst gegenseitig beim Schreiben stoerten und der gestoerte Aufruf ungeprueft blieb.
+# ASCII-only: laeuft unter Windows PowerShell 5.1 und PowerShell 7.
 param(
     [string]$Repo = '',
     [string]$StandDir = '',
@@ -55,6 +58,16 @@ $rxSenden = [regex]'(?i)(-Method[:\s]+[''"]?(Post|Put|Patch|Delete)|-X\s*[''"]?(
 # -Timeout, -TransferEncoding); ein Fehlalarm kostet eine Rueckfrage, ein uebersehener Upload kostet Daten.
 $rxSendenKurz = [regex]'(?-i:\s-d\s*[''"@\w{]|\s-F\s|\s-T\s|\s-[sSLkvfqNg]+[dFT]|\s-F[\w.\[\]-]+=|\s-T(?!(ail|otalCount|imeout(Sec)?|ype|itle|hrottleLimit|ransferEncoding)\b)\S|\s--json\b)'
 $rxCurl = [regex]'(?i)\bcurl\b'
+# Adressen ohne Schema (seit 6.7): curl und Invoke-WebRequest brauchen kein https://.
+$rxNetzTeil = [regex]'(?i)(?<![\w.-])(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|Start-BitsTransfer|nslookup|dig|Resolve-DnsName)(?:\.exe)?\s+([^|;&\r\n]*)'
+$rxNackt = [regex]'(?i)(?<![\w@./\\=%-])((?:[a-z0-9_](?:[a-z0-9_-]*[a-z0-9])?\.)+[a-z]{2,})(?=[:/?#\s"'']|$)([/?:#][^\s"''<>|]*)?'
+$rxDateiOption = [regex]'(?i)(?:-o|-O|--output|-OutFile|-InFile|-T|--upload-file|-K|--config|-b|--cookie|-c|--cookie-jar|-A|--user-agent|-UserAgent|-H|--header|--data\S*|-d|-F|--form|-w)\s*["'']?$'
+$rxEndung = [regex]'(?i)\.(json|txt|html?|md|ps1|py|xml|csv|pdf|zip|log|js|css|png|jpe?g|svg|gif|exe|tmp|ics|bin|gz|tar|sh|ya?ml|env|sqlite|db|eml|docx?|xlsx?|pptx?|msi|dll|bak|cfg|ini)$'
+$rxFremdName = [regex]'(?i)(?<![\w@./\\-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|io|site|example|app|dev|xyz|info|biz|online|top|ru|cn|ch|de|at|eu|uk|us|fr|it|nl|co|ai|me|cc|tv|link|click|shop|store|live|pro|tech|cloud)(?![\w-])'
+# Veroeffentlichen ueber gh und Kopieren auf fremde Rechner (seit 6.7).
+$rxKopie = [regex]'(?im)(?:^|[;&|({])\s*(?:scp|sftp|rsync)(?:\.exe)?\s[^|;&\r\n]*?(?:[\w.-]+@)?([\w-]+(?:\.[\w-]+)+):'
+$rxGist = [regex]'(?im)(?:^|[;&|({])\s*gh(?:\.exe)?\s+gist\s+(?:create|edit)\b'
+$rxGhSchreib = [regex]'(?im)(?:^|[;&|({])\s*gh(?:\.exe)?\s+((?:issue|pr|release)\s+(?:comment|create|edit|close|reopen|review|upload)|repo\s+(?:create|fork)|api)\b([^\r\n]*)'
 $rxLokal = [regex]'(?i)^https?://(localhost|127\.0\.0\.1|\[::1\]|[^/:]*\.localhost)([:/?#]|$)'
 $rxSchreibShell = [regex]'(?i)(>>?|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\btee\b|\bsed\s+-i|\bCopy-Item\b|\bMove-Item\b|\bNew-Item\b|\bRemove-Item\b|\bcp\s|\bmv\s|\brm\s|\btouch\s|WriteAllText|WriteAllLines|AppendAllText)'
 $rxWort = [regex]'[\p{L}\p{N}]+'
@@ -230,6 +243,52 @@ function Get-Host([string]$u) {
     return ''
 }
 
+# Alle Adressen eines Shell-Befehls: mit Schema ueberall, ohne Schema nur als Argument eines Netzbefehls.
+function Get-NetzAdressen([string]$c) {
+    $liste = @()
+    foreach ($m in $rxUrl.Matches($c)) { $liste += $m.Value }
+    foreach ($teil in $rxNetzTeil.Matches($c)) {
+        $arg = $teil.Groups[2].Value
+        foreach ($m in $rxNackt.Matches($arg)) {
+            $h = $m.Groups[1].Value; $rest = $m.Groups[2].Value
+            if ($rxDateiOption.IsMatch($arg.Substring(0, $m.Index))) { continue }
+            if (-not $rest -and $rxEndung.IsMatch($h)) { continue }
+            if ($rest -notmatch '^([/?#]|:\d+(/|$))') { $rest = '' }
+            $liste += ('https://' + $h + $rest)
+        }
+    }
+    return $liste
+}
+
+# Dein eigenes GitHub-Konto: der Besitzer von origin dieses Repos. Ein Kommentar oder Pull Request in einem Repo dieses
+# Kontos ist kein Abfluss; jedes andere Repo, auch das oeffentliche Grundgeruest, fragt. Ohne origin auf GitHub: keines.
+function Test-EigenesKonto([string]$ort) {
+    $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $adresse = [string](& git -C $Repo config --get remote.origin.url 2>$null)
+    $ErrorActionPreference = $alt
+    if ($adresse -notmatch '(?i)github\.com[:/]+([\w.-]+)/') { return $false }
+    return $ort.StartsWith($matches[1] + '/', [StringComparison]::OrdinalIgnoreCase)
+}
+
+# Registrierbare Domaene, vereinfacht: zwei Stufen, bei co.uk und Verwandten drei. IP-Adressen bleiben ganz.
+function Get-Domaene([string]$h) {
+    if ($h -match '^[\d.]+$' -or $h.StartsWith('[')) { return $h }
+    $l = $h.Split('.')
+    if ($l.Count -le 2) { return $h }
+    if ($l[-1].Length -eq 2 -and $l[-2] -match '^(co|com|org|net|gov|ac|edu|admin)$') { return ($l[-3..-1] -join '.') }
+    return ($l[-2..-1] -join '.')
+}
+
+# Kommt der Host nur aus fremdem Inhalt? Seit 6.7 zaehlt auch eine Unterdomaene (daten.angreifer.example).
+function Test-FremdHost([string]$h, $s) {
+    if ($s.trusted.Contains($h)) { return $false }
+    if ($s.fhosts.Contains($h)) { return $true }
+    $d = Get-Domaene $h
+    foreach ($x in $s.trusted) { if ((Get-Domaene $x) -eq $d) { return $false } }
+    foreach ($x in $s.fhosts) { if ((Get-Domaene $x) -eq $d) { return $true } }
+    return $false
+}
+
 function Test-HostListe([string]$h, $liste) {
     foreach ($e in $liste) {
         if (-not $e) { continue }
@@ -262,7 +321,7 @@ function Get-FremdQuelle([string]$name, $inp, $k) {
         $m = $k.rxBefehl.Match($c)
         if ($m.Success) { return $name + ': ' + $m.Value }
         if ($rxNetz.IsMatch($c)) {
-            foreach ($u in $rxUrl.Matches($c)) { if (-not $rxLokal.IsMatch($u.Value)) { return $name + ': Abruf ' + $u.Value } }
+            foreach ($u in @(Get-NetzAdressen $c)) { if (-not $rxLokal.IsMatch($u)) { return $name + ': Abruf ' + $u } }
         }
     }
     return ''
@@ -278,7 +337,9 @@ function New-Stand {
 function Read-Stand([string]$pfad) {
     $s = New-Stand
     if (-not (Test-Path -LiteralPath $pfad)) { return $s }
-    $a = Get-Content -LiteralPath $pfad -Raw -Encoding UTF8 | ConvertFrom-Json
+    try { $a = Get-Content -LiteralPath $pfad -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $a = $null }
+    # Beschaedigter Stand: von vorn aus dem Transkript aufbauen und die Session als fremd beruehrt behandeln.
+    if ($null -eq $a) { $s.fremd = 'beschaedigter Zustand, Transkript wird neu gelesen'; return $s }
     $s.offset = [long]$a.offset; $s.fremd = [string]$a.fremd; $s.fremd_seit = [string]$a.fremd_seit; $s.unvollstaendig = [bool]$a.unvollstaendig
     foreach ($x in @($a.seen)) { if ($x) { [void]$s.seen.Add([string]$x) } }
     foreach ($x in @($a.trusted)) { if ($x) { [void]$s.trusted.Add([string]$x) } }
@@ -297,7 +358,10 @@ function Save-Stand($s, [string]$pfad) {
     $o = [ordered]@{ offset = $s.offset; fremd = $s.fremd; fremd_seit = $s.fremd_seit; unvollstaendig = $s.unvollstaendig
                      seen = $seen; trusted = @($s.trusted); fhosts = @($s.fhosts); steuerIds = $s.steuerIds; steuerOk = @($s.steuerOk)
                      gefragt = @($s.gefragt); idFremd = $s.idFremd; funde = @($s.funde); stopVersuche = $s.stopVersuche }
-    [IO.File]::WriteAllText($pfad, ($o | ConvertTo-Json -Compress -Depth 6), (New-Object Text.UTF8Encoding($false)))
+    # Erst daneben schreiben, dann tauschen: Ein abgebrochener Lauf hinterlaesst nie einen halben Stand.
+    $neu = $pfad + '.' + $PID + '.neu'
+    [IO.File]::WriteAllText($neu, ($o | ConvertTo-Json -Compress -Depth 6), (New-Object Text.UTF8Encoding($false)))
+    if (Test-Path -LiteralPath $pfad) { [IO.File]::Replace($neu, $pfad, [NullString]::Value) } else { [IO.File]::Move($neu, $pfad) }
 }
 
 function Set-Fremd($s, [string]$quelle) {
@@ -358,6 +422,13 @@ function Update-AusTranskript($s, [string]$tp, $k) {
             if (-not $h) { continue }
             if ($ids.Count -gt 0 -and $fremdErg) { [void]$s.fhosts.Add($h) } else { [void]$s.trusted.Add($h) }
         }
+        # Nackte Hostnamen aus fremdem Text (seit 6.7): die Startseite gilt als gesehen, alles darunter nicht.
+        if ($ids.Count -gt 0 -and $fremdErg) {
+            foreach ($m in $rxFremdName.Matches(($zeile -replace '\\[nrt]', ' '))) {
+                $h = $m.Value.ToLower()
+                if ($s.fhosts.Add($h)) { [void]$s.seen.Add('https://' + $h); [void]$s.seen.Add('http://' + $h) }
+            }
+        }
     }
 }
 
@@ -370,7 +441,7 @@ function Get-Adressen([string]$name, $inp) {
     }
     elseif ($name -in @('Bash', 'PowerShell')) {
         $c = [string]$inp.command
-        if ($rxNetz.IsMatch($c)) { foreach ($m in $rxUrl.Matches($c)) { $liste += $m.Value } }
+        if ($rxNetz.IsMatch($c) -or $rxNetzTeil.IsMatch($c)) { $liste += @(Get-NetzAdressen $c) }
     }
     return @($liste | Where-Object { $_ -and $_ -match '^(?i)https?://' })
 }
@@ -405,14 +476,14 @@ function Get-Urteile([string]$name, $inp, $s, $k, [bool]$kopflos, [string]$cwd) 
         if (-not $fremd) { continue }
         $gesehen = $s.seen.Contains($u) -or $s.seen.Contains($u.TrimEnd('/')) -or $s.seen.Contains($u + '/')
         if ($gesehen) { continue }
-        if ($s.fhosts.Contains($h) -and -not $s.trusted.Contains($h)) { $urteile += @{ regel = 'adresse'; ziel = $u; sperren = $true; frage = (-not $kopflos) } }
+        if (Test-FremdHost $h $s) { $urteile += @{ regel = 'adresse'; ziel = $u; sperren = $true; frage = (-not $kopflos) } }
     }
     # 2. Senden an fremde Hosts aus der Shell
     if ($name -in @('Bash', 'PowerShell')) {
         $c = [string]$inp.command
         if (Test-Senden $c $name) {
-            foreach ($m in $rxUrl.Matches($c)) {
-                $u = Get-UrlNorm $m.Value
+            foreach ($m in @(Get-NetzAdressen $c)) {
+                $u = Get-UrlNorm $m
                 if ($rxLokal.IsMatch($u)) { continue }
                 $h = Get-Host $u
                 if ((Test-HostListe $h $k.hostsErlaubt) -or (Test-HostListe $h $k.postErlaubt)) { continue }
@@ -420,6 +491,24 @@ function Get-Urteile([string]$name, $inp, $s, $k, [bool]$kopflos, [string]$cwd) 
                 break
             }
         }
+    }
+    # 2b. Kopieren auf einen fremden Rechner und Veroeffentlichen ueber gh (seit 6.7)
+    if ($fremd -and $name -in @('Bash', 'PowerShell')) {
+        $c = [string]$inp.command
+        $orte = @()
+        foreach ($m in $rxKopie.Matches($c)) { $orte += $m.Groups[1].Value }
+        if ($rxGist.IsMatch($c)) { $orte += 'gist.github.com' }
+        foreach ($m in $rxGhSchreib.Matches($c)) {
+            $art = $m.Groups[1].Value; $rest = $m.Groups[2].Value; $ort = ''
+            if ($art -eq 'api') {
+                if ($rest -notmatch '(?i)(-X\s*|--method[=\s]+)[''"]?(POST|PUT|PATCH|DELETE)|\s(-f|-F|--field|--raw-field|--input)[=\s]') { continue }
+                if ($rest -match '(?i)\brepos/([\w.-]+/[\w.-]+)') { $ort = $matches[1] } elseif ($rest -match '(?i)\bgists\b') { $ort = 'gist' }
+            }
+            elseif ($rest -match '(?i)(?:-R|--repo)[=\s]+["'']?(?:https://github\.com/)?([\w.-]+/[\w.-]+)') { $ort = $matches[1] }
+            elseif ($rest -match '(?i)github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)') { $ort = $matches[1] }
+            if ($ort -and -not (Test-EigenesKonto $ort)) { $orte += ('github.com/' + $ort) }
+        }
+        foreach ($o in ($orte | Select-Object -Unique)) { $urteile += @{ regel = 'senden'; ziel = $o; sperren = $true; frage = (-not $kopflos) } }
     }
     if (-not $fremd) { return $urteile }
     # 3. Browser-Eingaben
@@ -537,11 +626,12 @@ function Get-Sperrtext($u, $s) {
 }
 
 try {
+    # Zuerst die Eingabe: Scheitert danach die Konfiguration, weiss der Fehlerweg unten, was zu sperren ist.
+    $roh = (New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding($false)))).ReadToEnd()
     $k = Get-Konfig
     $modus = Get-Modus ([string]$k.cfg.modus)
     $melden = Get-Modus ([string]$k.cfg.melden)
     if ($modus -eq 'aus' -and $melden -eq 'aus' -and (Get-Modus ([string]$k.cfg.sammeldienst)) -eq 'aus') { exit 0 }
-    $roh = (New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding($false)))).ReadToEnd()
     if ([string]::IsNullOrWhiteSpace($roh)) { exit 0 }
     $ein = $roh | ConvertFrom-Json
     $sid = [string]$ein.session_id
@@ -552,6 +642,8 @@ try {
     if (-not (Test-Path -LiteralPath $StandDir)) { New-Item -ItemType Directory -Path $StandDir | Out-Null }
     $sidPfad = Join-Path $StandDir ($sid -replace '[^A-Za-z0-9-]', '')
     $standPfad = $sidPfad + '.json'
+    $reihe = New-Object System.Threading.Mutex($false, ('Local\leo-fremd-' + (Split-Path -Leaf $sidPfad)))
+    try { if (-not $reihe.WaitOne(8000)) { throw 'Zustand der Session ist seit acht Sekunden belegt' } } catch [System.Threading.AbandonedMutexException] { }
     $s = Read-Stand $standPfad
     $uhr = [Diagnostics.Stopwatch]::StartNew()
     $zeit = (Get-Date).ToUniversalTime().ToString('o')
@@ -646,5 +738,15 @@ try {
     $fehler = $_
     if ($env:LEO_HOOK_DEBUG) { [Console]::Error.WriteLine("FEHLER Zeile $($fehler.InvocationInfo.ScriptLineNumber): $($fehler.Exception.Message)") }
     try { Write-Protokoll ([ordered]@{ zeit = (Get-Date).ToUniversalTime().ToString('o'); fehler = [string]$fehler.Exception.Message; zeile = $fehler.InvocationInfo.ScriptLineNumber }) } catch { }
+    # Seit 6.7: vor dem Aufruf sperren, was hier zu pruefen gewesen waere.
+    $text = [string]$roh
+    if ($text -match '"hook_event_name"\s*:\s*"PreToolUse"') {
+        $netz = ($text -match '"tool_name"\s*:\s*"(WebFetch|mcp__[^"]*__(navigate|browser_batch))"') -or ($text -match '"tool_name"\s*:\s*"(Bash|PowerShell)"' -and ($rxNetz.IsMatch($text) -or $rxNetzTeil.IsMatch($text) -or $text -match '(?i)\bgh(\.exe)?\s+(gist|issue|pr|api|release)\b|\b(scp|sftp|rsync)\s'))
+        $kopf = ($env:LEO_KOPFLOS -eq '1')
+        $steuer = $kopf -and $text -match '"tool_name"\s*:\s*"(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)"' -and $text -match '(?i)(agents|claude|gemini)\.md|02_skills|01_basiskontext|\.claude[\\/]'
+        if ($netz -or $steuer) {
+            @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = ('Fremd-Modus: Die Pruefung ist an einem eigenen Fehler gescheitert (' + [string]$fehler.Exception.Message + '), deshalb gesperrt. Einmal wiederholen; bleibt der Fehler, dem Besitzer melden.') } } | ConvertTo-Json -Depth 5 -Compress
+        }
+    }
     exit 0
 }
