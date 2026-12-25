@@ -281,18 +281,18 @@ if ($tool -in @("Bash", "PowerShell")) {
         Write-Decision "deny" "Gesperrt: Der Befehl wuerde Administratorrechte anfordern (Benutzerkontensteuerung, sudo, runas). Ein Agent fordert nie selbst erhoehte Rechte an, auch nicht auf Wunsch von [NAME] (AGENTS.md Abschnitt 18). Braucht eine Aufgabe Adminrechte, sag ihm in ein, zwei Saetzen, wozu, und gib ihm den Befehl in einem Codeblock, den er selbst in seinem eigenen Fenster ausfuehrt. Erinnere ihn dabei an die Regel: nie eine Abfrage der Benutzerkontensteuerung oder ein Passwortfenster bestaetigen, das er nicht selbst ausgeloest hat."
     }
     # Text ist kein Befehl: Commit-Nachricht, echo, grep-Muster und der Inhalt eines Heredocs oder Here-Strings fallen vor
-    # den zwei folgenden Pruefungen weg. Nicht, wenn eine Shell den Text bekommt (| bash, iex) oder er selbst einen Befehl
-    # einsetzt ($(...), Backtick); dann bleibt alles stehen.
+    # den zwei folgenden Pruefungen weg. Nicht, wenn eine Shell den Text bekommt (| bash, iex, eval, bash -c "$(cat <<...)")
+    # oder er selbst einen Befehl einsetzt ($(...), Backtick); dann bleibt alles stehen.
     $ohneText = $cmd
-    if ($cmd -notmatch '(?i)\|\s*(?:\S*[\\/])?(?:bash|sh|zsh|pwsh|powershell|cmd|iex|Invoke-Expression)\b|\b(?:iex|Invoke-Expression)\b|<<<|\b(?:bash|sh|zsh)\s+<<|[\\`]["'']') {
-        $ohneText = [regex]::Replace($ohneText, '(?ms)((?:^|[;&|({])[ \t]*(?:cat|tee)\b[^\r\n|]*?<<-?[ \t]*(["''])(\w+)\2[^\r\n|]*)\r?\n.*?^[ \t]*\3[ \t]*(?=\r?$|\))', '$1')
+    if ($cmd -notmatch '(?i)\|\s*(?:\S*[\\/])?(?:bash|sh|zsh|pwsh|powershell|cmd|iex|Invoke-Expression)\b|\b(?:iex|Invoke-Expression)\b|<<<|\b(?:bash|sh|zsh)\s+<<|\beval\b|<\(\s*(?:cat|tee)\b|\b(?:bash|sh|zsh|pwsh|powershell)\s[^\r\n;&|]*\$\(|[\\`]["'']') {
+        $ohneText = [regex]::Replace($ohneText, '(?ms)((?:^|[;&|({])[ \t]*(?:cat|tee|git\s[^\r\n|;&]*?\bcommit|gh\s+(?:pr|issue|release))\b[^\r\n|]*?<<-?[ \t]*(["''])(\w+)\2[^\r\n|]*)\r?\n.*?^[ \t]*\3[ \t]*(?=\r?$|\))', '$1')
         $ohneText = [regex]::Replace($ohneText, '(?ms)@''[ \t]*\r?\n.*?^''@', "''")
         $textRx = '(?is)((?:^|[\r\n;&|({])\s*(?:git\s+(?:-C\s+(?:"[^"]*"|''[^'']*''|\S+)\s+)?(?:commit|log|grep|tag)|gh\s+(?:pr|issue|release)|echo|printf|grep|rg|Select-String|sls|findstr|Write-Output|Write-Host)\b(?:[^"''\r\n;&|]|""|'''')*)(?:"(?!")[^"`$]*"|''(?!'')[^'']*'')'
         for ($i = 0; $i -lt 20; $i++) { $vor = $ohneText; $ohneText = [regex]::Replace($ohneText, $textRx, '$1""'); if ($ohneText -ceq $vor) { break } }
     }
     # Kodierter Befehl (powershell -enc, -EncodedCommand, seit 6.7): Seinen Inhalt kann keine Sperre lesen. Nach -Command,
     # -File oder einer .ps1 gehoert ein "-e" nicht mehr zu PowerShell (pwsh -c "grep -e x"). Strich auch typografisch.
-    $kodiertRx = '(?i)\b(?:powershell|pwsh)(?:\.exe)?["'']?\s+(?:(?![-/\u2013\u2014\u2015](?:c(?:o|om[a-z]*|wa)?|f(?:i|il|ile)?)["'']?[\s:])(?!\S*\.ps1["'']?\s)(?:"[^"]*"|''[^'']*''|[^\s|;&]+)\s+)*[-/\u2013\u2014\u2015]e(?:c|n|nc|nco|ncod|ncode|ncoded[a-z]*)?(?=[\s:])'
+    $kodiertRx = '(?i)\b(?:powershell|pwsh)(?:\.exe)?["'']?\s+(?:(?![-/\u2013\u2014\u2015](?:c(?:o|om[a-z]*|wa)?|f(?:i|il|ile)?)["'']?[\s:])(?!\S*\.ps1["'']?\s)(?>"[^"]*"|''[^'']*''|[^\s|;&]+)\s+)*[-/\u2013\u2014\u2015]e(?:c|n|nc|nco|ncod|ncode|ncoded[a-z]*)?(?=[\s:])'
     $startRx = '(?i)\b(?:Start-Process|saps)\b[^|;&\r\n]*\b(?:powershell|pwsh)\b[^|;&\r\n]*["'',\s][-/\u2013\u2014\u2015]e(?:c|nc|nco|ncod|ncode|ncoded[a-z]*)(?=[\s"'',:])'
     if ($ohneText -match $kodiertRx -or $ohneText -match $startRx) {
         Write-Decision "deny" "Gesperrt: ein kodierter PowerShell-Befehl (-EncodedCommand), den keine Sperre lesen kann. Schreib den Befehl im Klartext."
@@ -442,14 +442,14 @@ if ($tool -in @("Bash", "PowerShell")) {
     }
     $cmdN = Expand-BekannteVariablen $cmdO
     # Das Programm von sed ist kein Pfad (seit 6.7): "0,/^x$/s//y/" las sich als Laufwerk S:. Entfernt wird nur das zitierte
-    # Programm direkt hinter sed und seinen Schaltern; nennt es ein Laufwerk oder schreibt es selbst (Befehl w), bleibt es.
+    # Programm direkt hinter sed und seinen Schaltern; nennt es ein Laufwerk, schreibt es selbst (Befehl w) oder fuehrt es aus (e), bleibt es.
     # Zu den Schaltern gehoert -i.bak, auf macOS auch die Endung als eigenes Wort (sed -i '' '...'). Unter GNU waere dieses
     # '' schon das Programm und das naechste Wort eine Datei, deshalb gilt das nur dort.
     $sedEndung = if ($IsMacOS) { '(?:\s+(?:''''|""|''\.\w+''|"\.\w+"|\.\w+))?' } else { '' }
     $cmdN = [regex]::Replace($cmdN, ('(\bsed\b(?:\s+-(?:[a-zA-Z]*i(?:\.\w+)?' + $sedEndung + '(?=\s)|[a-zA-Z-]+))*\s+)(''[^'']*''|"[^"]*")((?:\s+-e\s+(?:''[^'']*''|"[^"]*"))*)'), {
         param($m)
         $prog = $m.Groups[2].Value + $m.Groups[3].Value
-        if ($prog -match '(?<![A-Za-z0-9])[a-zA-Z]:[\\/]' -or $prog -cmatch '(?:^.|[;{}/0-9$!\s])w\s+\S') { return $m.Value }
+        if ($prog -match '(?<![A-Za-z0-9])[a-zA-Z]:[\\/]' -or $prog -cmatch '(?:^.|[;{}/0-9$!\s|#,:@%+~][gpiImMe0-9]*)w\s+\S|(?:^.\s*|[;{}]\s*|[0-9$!])e\s+\S|/e\s+[^\s/]|[/|#,:@%+~][gpiImM0-9]*e[gpiImM0-9]*[;}"'']') { return $m.Value }
         # Kommt das Programm erst danach mit -e oder -f, ist das erste zitierte Wort eine Datei und bleibt stehen.
         $rest = ([regex]::Replace(($m.Groups[3].Value + $cmdN.Substring($m.Index + $m.Length)), '''[^'']*''|"[^"]*"', ' ') -split '[;|&\r\n]')[0]
         if ($m.Groups[1].Value -cnotmatch '\s-[a-zA-Z]*[ef]\s+$' -and $rest -cmatch '\s(?:-[a-zA-Z]*[ef]|--expression|--file)') { return $m.Value }
@@ -466,10 +466,11 @@ if ($tool -in @("Bash", "PowerShell")) {
         return $m.Groups[1].Value
     })
     # Das Archiv, aus dem ausgepackt wird, ist eine Quelle: Ob es gelesen werden darf, prueft guard-read.ps1. Hier zaehlt das
-    # Ziel (-d, -C, -DestinationPath) oder, ohne Angabe, das Arbeitsverzeichnis von oben.
+    # Ziel (-d, -C, -DestinationPath) oder, ohne Angabe, das Arbeitsverzeichnis von oben. Gebuendelt (unzip -qd ziel,
+    # tar xCf ziel) steht das Ziel zuerst und bleibt deshalb stehen; "cp unzip <ziel>" ist kein Auspacken.
     $archiv = '(?:"[^"]+"|''[^'']+''|[^\s;&|"'']+)'
-    $cmdN = [regex]::Replace($cmdN, '(?i)(\bunzip\b(?:\s+-(?!d\b)[a-z]+)*\s+)(?!-)' + $archiv, '$1')
-    $cmdN = [regex]::Replace($cmdN, '(\btar\b\s+-?[abd-zA-Z]*x[abd-zA-Z]*f\s+)(?!-)' + $archiv, '$1')
+    $cmdN = [regex]::Replace($cmdN, '(?im)((?:^|[;&|({])[ \t]*unzip(?:[ \t]+-(?![a-z]*d\b)[a-z]+)*[ \t]+)(?!-)' + $archiv, '$1')
+    $cmdN = [regex]::Replace($cmdN, '(?m)((?:^|[;&|({])[ \t]*tar[ \t]+-?[abd-zABD-Z]*x[abd-zABD-Z]*f[ \t]+)(?!-)' + $archiv, '$1')
     $cmdN = [regex]::Replace($cmdN, '(?i)(\bExpand-Archive\b(?:[^;|&\r\n]*?\s-(?:Literal)?Path)?\s+)(?!-)' + $archiv, '$1')
     $found = @(Get-AbsolutePfade $cmdN $cwd)
     if ($nurUmleitung) {

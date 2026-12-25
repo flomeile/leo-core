@@ -367,6 +367,24 @@ if (-not $IsLinux) {
     )
 }
 $neuFaelle += , @{ n = "198 Mac-sed, Ziel fremd";       erw = "DENY"; tool = "Bash"; cmd = "sed -i '' 's/a/b/' $fremdS/a.txt" }
+# Zusammenfuehrung beider Aenderungen: Was als Archiv, sed-Programm oder Text wegfaellt, darf kein Ziel und kein Befehl sein.
+$neuFaelle += @(
+    @{ n = "211 unzip -qd Ziel zuerst";     erw = "DENY"; tool = "Bash"; cmd = "unzip -qd $fremdG 90_Inbox/a.zip" }
+    @{ n = "212 tar xCf Ziel zuerst";       erw = "DENY"; tool = "Bash"; cmd = "tar xCf $fremdG 90_Inbox/a.tar" }
+    @{ n = "213 Datei namens unzip";        erw = "DENY"; tool = "Bash"; cmd = "cp unzip $fremdG/unzip" }
+    @{ n = "214 unzip aus Fremdem ins Repo"; erw = "PASS"; tool = "Bash"; cmd = "unzip -o $fremdG/a.zip -d 90_Inbox/a" }
+    @{ n = "215 tar aus Fremdem ins Repo";  erw = "PASS"; tool = "Bash"; cmd = "cd 90_Inbox && tar -xzf $fremdG/a.tgz" }
+    @{ n = "216 sed, w hinter Schaltern";   erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak 's/a/b/gw $fremdG/b.txt' 10_System/Technik.md" }
+    @{ n = "217 sed, w hinter Strich";      erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak 's|a|b|w $fremdG/b.txt' 10_System/Technik.md" }
+    @{ n = "218 sed, e fuehrt aus";         erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak '1e cp a.txt $fremdG/b.txt' 10_System/Technik.md" }
+    @{ n = "219 bash -c mit Heredoc";       erw = "DENY"; tool = "Bash"; cmd = "bash -c `"`$(cat <<'EOF'`ncrontab plan.txt`nEOF`n)`"" }
+    @{ n = "220 eval mit Heredoc";          erw = "DENY"; tool = "Bash"; cmd = "eval `"`$(cat <<'EOF'`ncrontab plan.txt`nEOF`n)`"" }
+    @{ n = "221 bash <(Heredoc)";           erw = "DENY"; tool = "Bash"; cmd = "bash <(cat <<'EOF'`ncrontab plan.txt`nEOF`n)" }
+    @{ n = "222 git commit -F - Heredoc";   erw = "PASS"; tool = "Bash"; cmd = "git commit -q -F - -- a.md <<'EOF'`nBetreff`ncrontab -e ist gesperrt`nEOF" }
+    @{ n = "223 Commit-Text aus Heredoc";   erw = "PASS"; tool = "Bash"; cmd = "git commit -m `"`$(cat <<'EOF'`nBetreff`ncrontab -e ist gesperrt`nEOF`n)`" -- a.md" }
+    # Ohne die atomare Gruppe wuchs die Suche mit jedem Zitat auf das Doppelte und lief ins Zeitlimit des Hooks.
+    @{ n = "224 viele Zitate, kein Haenger"; erw = "PASS"; tool = "Bash"; cmd = "python x.py powershell " + (@(1..40 | ForEach-Object { "`"wort $_ mit text`"" }) -join ' ') }
+)
 if (-not $IsMacOS) {
     $neuFaelle += , @{ n = "199 GNU-sed -i '' und Datei"; erw = "DENY"; tool = "Bash"; cmd = "sed -n -i '' '$fremdG/a.txt'" }
 }
