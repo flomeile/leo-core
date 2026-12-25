@@ -19,8 +19,9 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'guard-extern.ps1') -Destination
 $liste = Join-Path (Join-Path $b '00_INDEX') 'extern-freigaben.txt'
 
 $fehler = 0; $anzahl = 0
-function Ruf([string]$tool) {
+function Ruf([string]$tool, [string]$roh = '') {
     $json = @{ hook_event_name = 'PreToolUse'; tool_name = $tool; tool_input = @{ x = 1 } } | ConvertTo-Json -Compress
+    if ($roh) { $json = '{"hook_event_name":"PreToolUse","tool_name":"' + $tool + '","tool_input":' + $roh + '}' }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $psExe
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$kopie`""
@@ -44,6 +45,9 @@ function Pruef([string]$name, [string]$ist, [string]$soll) {
 ''
 Pruef '1 Mail senden'                     (Ruf 'mcp__a1b2__send_message') 'DENY'
 Pruef '2 Mail suchen'                     (Ruf 'mcp__a1b2__search_threads') 'PASS'
+Pruef '53 Eingabe nicht zerlegbar: senden' (Ruf 'mcp__a1b2__send_message' '{"to":"a","To":"b"}') 'DENY'
+Pruef '54 leerer Schluessel: Termin'      (Ruf 'mcp__c3__create_event' '{"":1}') 'DENY'
+Pruef '55 Eingabe nicht zerlegbar: suchen' (Ruf 'mcp__a1b2__search_threads' '{"q":"a","Q":"b"}') 'PASS'
 Pruef '3 Entwurf anlegen'                 (Ruf 'mcp__a1b2__create_draft') 'PASS'
 Pruef '4 Termin anlegen'                  (Ruf 'mcp__c3__create_event') 'DENY'
 Pruef '5 Datei in Drive anlegen'          (Ruf 'mcp__d4__create_file') 'DENY'

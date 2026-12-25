@@ -85,6 +85,9 @@ try {
     $befehl = 'powershell -NoProfile -ExecutionPolicy Bypass -File "<Repo>\00_INDEX\scripts\freigeben.ps1" -Werkzeug ' + $suffix
     Write-Deny ("Wirkung nach aussen gesperrt: '" + $suffix + "' versendet, loescht, teilt oder schreibt in einem externen System, und das ist nicht rueckrollbar (AGENTS.md Abschnitt 16). Schreiben in Google und vergleichbare Dienste laeuft nur ueber ein Werkzeug mit Freigabefenster; nennt eine eingehaengte Firmenschicht eines (README.md, schutzliste.txt), nimm es. Sonst sag [NAME] in zwei Saetzen, was du tun wolltest. Will er dieses Werkzeug dauerhaft erlauben, fuehrt nur er selbst in seinem eigenen Fenster aus (Repo-Pfad einsetzen): " + $befehl + " . Du schreibst die Freigabeliste nie und suchst keinen anderen Weg.")
 } catch {
+    # Laesst sich die Eingabe nicht zerlegen (etwa zwei Schluessel, die sich nur in der Gross- und Kleinschreibung
+    # unterscheiden), steht der Werkzeugname trotzdem im Rohtext.
+    if (-not $tool -and [string]$raw -match '"tool_name"\s*:\s*"(mcp__[^"]+)"') { $tool = $matches[1]; $suffix = ($tool -split '__')[-1] }
     if ($suffix -and (Test-Gesperrt $suffix ([string](($tool -split '__')[1])))) { Write-Deny ("Die Connector-Sperre konnte den Aufruf nicht pruefen (" + $_.Exception.Message + ") und sperrt deshalb '" + $suffix + "'.") }
     exit 0
 }
