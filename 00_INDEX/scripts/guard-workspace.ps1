@@ -280,8 +280,21 @@ if ($tool -in @("Bash", "PowerShell")) {
     if ($cmd -match '(?i)(Start-Process[^\r\n;|]*-Verb\s*[''"]?RunAs|\bsudo\b|\bgsudo\b|\brunas(\.exe)?\s|\bdoas\b|with\s+administrator\s+privileges|\bpkexec\b)') {
         Write-Decision "deny" "Gesperrt: Der Befehl wuerde Administratorrechte anfordern (Benutzerkontensteuerung, sudo, runas). Ein Agent fordert nie selbst erhoehte Rechte an, auch nicht auf Wunsch von [NAME] (AGENTS.md Abschnitt 18). Braucht eine Aufgabe Adminrechte, sag ihm in ein, zwei Saetzen, wozu, und gib ihm den Befehl in einem Codeblock, den er selbst in seinem eigenen Fenster ausfuehrt. Erinnere ihn dabei an die Regel: nie eine Abfrage der Benutzerkontensteuerung oder ein Passwortfenster bestaetigen, das er nicht selbst ausgeloest hat."
     }
-    # Kodierter Befehl (powershell -enc, -EncodedCommand, seit 6.7): Seinen Inhalt kann keine Sperre lesen.
-    if ($cmd -match '(?i)\b(?:powershell|pwsh)(?:\.exe)?["'']?\s(?:[^|;&\r\n]*\s)?[-/]e(?:c|n|nc|nco|ncod|ncode|ncoded[a-z]*)?(?=\s)') {
+    # Text ist kein Befehl: Commit-Nachricht, echo, grep-Muster und der Inhalt eines Heredocs oder Here-Strings fallen vor
+    # den zwei folgenden Pruefungen weg. Nicht, wenn eine Shell den Text bekommt (| bash, iex) oder er selbst einen Befehl
+    # einsetzt ($(...), Backtick); dann bleibt alles stehen.
+    $ohneText = $cmd
+    if ($cmd -notmatch '(?i)\|\s*(?:\S*[\\/])?(?:bash|sh|zsh|pwsh|powershell|cmd|iex|Invoke-Expression)\b|\b(?:iex|Invoke-Expression)\b|<<<|\b(?:bash|sh|zsh)\s+<<|[\\`]["'']') {
+        $ohneText = [regex]::Replace($ohneText, '(?ms)((?:^|[;&|({])[ \t]*(?:cat|tee)\b[^\r\n|]*?<<-?[ \t]*(["''])(\w+)\2[^\r\n|]*)\r?\n.*?^[ \t]*\3[ \t]*(?=\r?$|\))', '$1')
+        $ohneText = [regex]::Replace($ohneText, '(?ms)@''[ \t]*\r?\n.*?^''@', "''")
+        $textRx = '(?is)((?:^|[\r\n;&|({])\s*(?:git\s+(?:-C\s+(?:"[^"]*"|''[^'']*''|\S+)\s+)?(?:commit|log|grep|tag)|gh\s+(?:pr|issue|release)|echo|printf|grep|rg|Select-String|sls|findstr|Write-Output|Write-Host)\b(?:[^"''\r\n;&|]|""|'''')*)(?:"(?!")[^"`$]*"|''(?!'')[^'']*'')'
+        for ($i = 0; $i -lt 20; $i++) { $vor = $ohneText; $ohneText = [regex]::Replace($ohneText, $textRx, '$1""'); if ($ohneText -ceq $vor) { break } }
+    }
+    # Kodierter Befehl (powershell -enc, -EncodedCommand, seit 6.7): Seinen Inhalt kann keine Sperre lesen. Nach -Command,
+    # -File oder einer .ps1 gehoert ein "-e" nicht mehr zu PowerShell (pwsh -c "grep -e x"). Strich auch typografisch.
+    $kodiertRx = '(?i)\b(?:powershell|pwsh)(?:\.exe)?["'']?\s+(?:(?![-/\u2013\u2014\u2015](?:c(?:o|om[a-z]*|wa)?|f(?:i|il|ile)?)["'']?[\s:])(?!\S*\.ps1["'']?\s)(?:"[^"]*"|''[^'']*''|[^\s|;&]+)\s+)*[-/\u2013\u2014\u2015]e(?:c|n|nc|nco|ncod|ncode|ncoded[a-z]*)?(?=[\s:])'
+    $startRx = '(?i)\b(?:Start-Process|saps)\b[^|;&\r\n]*\b(?:powershell|pwsh)\b[^|;&\r\n]*["'',\s][-/\u2013\u2014\u2015]e(?:c|nc|nco|ncod|ncode|ncoded[a-z]*)(?=[\s"'',:])'
+    if ($ohneText -match $kodiertRx -or $ohneText -match $startRx) {
         Write-Decision "deny" "Gesperrt: ein kodierter PowerShell-Befehl (-EncodedCommand), den keine Sperre lesen kann. Schreib den Befehl im Klartext."
     }
     # Die Einstellungen von Claude Code und die Kopie der Sperren, unabhaengig vom Befehl (seit der vierten Pruefung
@@ -335,7 +348,7 @@ if ($tool -in @("Bash", "PowerShell")) {
         '\bgit\s+(?:-[Cc]\s+(?:"[^"]+"|''[^'']+''|\S+)\s+)*(add|commit|push|checkout|switch|reset|clean|rm|mv|init|apply|restore|stash|clone|pull|merge|rebase|cherry-pick|worktree\s+(add|remove|move))\b',
         '\bcurl(?:\.exe)?\b[^|;&\r\n]*\s(?:-[a-zA-Z]*[oO]\b|-o\S|--output|--remote-name)(?!\s*[''"]?(?:/dev/null|\$null|NUL)\b)','\bwget\b[^|;&\r\n]*\s(?:-[a-zA-Z]*[OP]\b|--output-document|--directory-prefix)',
         '\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm|curl|wget)\b[^|;\r\n]*\s-OutFile\b','\bStart-BitsTransfer\b',
-        '\bExpand-Archive\b','\bCompress-Archive\b','\btar\b[^|;&\r\n]*\s-?[a-zA-Z]*[xc][a-zA-Z]*\s','\bunzip\b','\b7za?(?:\.exe)?\s+[xeau]\b',
+        '\bExpand-Archive\b','\bCompress-Archive\b','\btar\b[^|;&\r\n]*\s-?[a-zA-Z]*[xc][a-zA-Z]*\s','\bunzip\b(?!\s+-[lptvZ]\w*\s)','\b7za?(?:\.exe)?\s+[xeau]\b',
         '\bmklink\b','\bln\s+-','\binstall\s+-','\bdd\s+[^|;&\r\n]*\bof=','\brsync\b','\btruncate\b'
     )
 
@@ -344,10 +357,12 @@ if ($tool -in @("Bash", "PowerShell")) {
     # darf der Agent alles. Zitierter Text zaehlt nicht (grep, Commit-Texte), ausser er ist der Befehl einer
     # verschachtelten Shell. Unter macOS und Linux gilt dasselbe fuer crontab, launchctl und systemctl enable.
     # Der Befehl zaehlt auch mit vollem Pfad (/usr/bin/crontab); die Datei /etc/crontab und crontab.txt sind kein Befehl.
-    $dauerRx = '(?im)(?:^|[;&|({=]|\$\()\s*(?:[^\s;&|()"'']*[\\/](?<!/etc/))?(?:Register-ScheduledTask|Register-ScheduledJob|New-Service|Set-ScheduledTask|schtasks(?:\.exe)?\s[^\r\n]*[/-](?:create|change)\b|sc\.exe\s+(?:create|config)|setx(?:\.exe)?\s|reg(?:\.exe)?\s+(?:add|import|delete|restore)\s|crontab(?![\w.])(?!\s+(?:-u\s+\S+\s+)?-l\b)|launchctl\s+(?:load|bootstrap|submit|enable)\b|systemctl\s+(?:--user\s+)?enable\b)'
+    # Auch hinter "cmd /c" (in Git Bash "cmd //c") und hinter einer Zuweisung wie MSYS_NO_PATHCONV=1.
+    $dauerRx = '(?im)(?:^|[;&|({=]|\$\()\s*(?:(?:cmd(?:\.exe)?\s+/{1,2}c|\w+=\S*)\s+)*(?:[^\s;&|()"'']*[\\/](?<!/etc/))?(?:Register-ScheduledTask|Register-ScheduledJob|New-Service|Set-ScheduledTask|schtasks(?:\.exe)?\s[^\r\n]*[/-](?:create|change)\b|sc\.exe\s+(?:create|config)|setx(?:\.exe)?\s|reg(?:\.exe)?\s+(?:add|import|delete|restore)\s|crontab(?![\w.])(?!\s+(?:-u\s+\S+\s+)?-l\b)|launchctl\s+(?:load|bootstrap|submit|enable)\b|systemctl\s+(?:--user\s+)?enable\b)'
     $autostartRx = '(?i)CurrentVersion\\{1,2}(?:Run|RunOnce|RunServices|Policies\\{1,2}Explorer\\{1,2}Run)\b|shell:(?:common )?startup|Start Menu\\Programs\\Startup|\bosascript\b[^\r\n]*\bmake\s+(?:new\s+)?login item\b'
-    $ohneZitat = [regex]::Replace($cmd, '"[^"\r\n]*"|''[^''\r\n]*''', ' ')
-    $verschachtelt = @(foreach ($m in [regex]::Matches($cmd, '(?i)\b(?:pwsh|powershell|cmd|bash|sh)(?:\.exe)?\s[^\r\n]*?(?:-Command|-c|/c)\s+(?:"([^"\r\n]*)"|''([^''\r\n]*)'')')) { $m.Groups[1].Value + $m.Groups[2].Value })
+    $ohneText = [regex]::Replace($ohneText, '(?i)(["''])(?:[^"''\r\n]*[\\/])?(schtasks(?:\.exe)?)\1', '$2')
+    $ohneZitat = [regex]::Replace($ohneText, '"[^"\r\n]*"|''[^''\r\n]*''', ' ')
+    $verschachtelt = @(foreach ($m in [regex]::Matches($ohneText, '(?i)\b(?:pwsh|powershell|cmd|bash|sh)(?:\.exe)?\s[^\r\n]*?(?:-Command|-c|/c)\s+(?:"([^"\r\n]*)"|''([^''\r\n]*)'')')) { $m.Groups[1].Value + $m.Groups[2].Value })
     $dauerGrund = "Gesperrt: Der Befehl richtet etwas ein, das spaeter ohne diese Sitzung laeuft (geplanter Task, Dienst, Autostart, Registry), und dort greift keine Sperre mehr (AGENTS.md Abschnitt 18). Einrichten kann es nur [NAME]: Sag ihm in ein, zwei Saetzen, was laufen soll, wann und wozu, und gib ihm den fertigen Befehl in einem Codeblock fuer sein eigenes Fenster. Bestehende Tasks ansehen darfst du."
     foreach ($t in (@($ohneZitat) + $verschachtelt)) { if ($t -match $dauerRx) { Write-Decision "deny" $dauerGrund } }
     if ($cmd -match $autostartRx) {
@@ -419,7 +434,13 @@ if ($tool -in @("Bash", "PowerShell")) {
     # Zielpfade, die erst zur Laufzeit entstehen ($env:USERPROFILE, die Tilde,
     # [Environment]::GetFolderPath), werden durch ihren echten Wert ersetzt; danach
     # entscheidet dieselbe Pruefung wie fuer jeden anderen Pfad (lib\arbeitsbereich.ps1).
-    $cmdN = Expand-BekannteVariablen $cmd
+    # Der Text einer Commit-Nachricht ist kein Ziel ("git commit -m 'Ordner D:\Daten dokumentiert'"), ausser er setzt etwas
+    # ein ($(...), Backtick).
+    $cmdO = $cmd
+    foreach ($i in 1..3) {
+        $cmdO = [regex]::Replace($cmdO, '(\bgit\b[^;&|\r\n]*?\scommit\b[^;&|\r\n]*?\s(?:--message|-[a-zA-Z]*m)[=\s]\s*)(?:''[^'']*''|"(?:(?!\$\(|`)[^"])*")', '${1}')
+    }
+    $cmdN = Expand-BekannteVariablen $cmdO
     # Das Programm von sed ist kein Pfad (seit 6.7): "0,/^x$/s//y/" las sich als Laufwerk S:. Entfernt wird nur das zitierte
     # Programm direkt hinter sed und seinen Schaltern; nennt es ein Laufwerk oder schreibt es selbst (Befehl w), bleibt es.
     # Zu den Schaltern gehoert -i.bak, auf macOS auch die Endung als eigenes Wort (sed -i '' '...'). Unter GNU waere dieses
@@ -444,6 +465,12 @@ if ($tool -in @("Bash", "PowerShell")) {
         if ($m.Groups[3].Value -match '@[\w{$]|\$[{$(]|\$\w+\s*(?:\[|\{|->)|\(\?\??\{|`') { return $m.Value }
         return $m.Groups[1].Value
     })
+    # Das Archiv, aus dem ausgepackt wird, ist eine Quelle: Ob es gelesen werden darf, prueft guard-read.ps1. Hier zaehlt das
+    # Ziel (-d, -C, -DestinationPath) oder, ohne Angabe, das Arbeitsverzeichnis von oben.
+    $archiv = '(?:"[^"]+"|''[^'']+''|[^\s;&|"'']+)'
+    $cmdN = [regex]::Replace($cmdN, '(?i)(\bunzip\b(?:\s+-(?!d\b)[a-z]+)*\s+)(?!-)' + $archiv, '$1')
+    $cmdN = [regex]::Replace($cmdN, '(\btar\b\s+-?[abd-zA-Z]*x[abd-zA-Z]*f\s+)(?!-)' + $archiv, '$1')
+    $cmdN = [regex]::Replace($cmdN, '(?i)(\bExpand-Archive\b(?:[^;|&\r\n]*?\s-(?:Literal)?Path)?\s+)(?!-)' + $archiv, '$1')
     $found = @(Get-AbsolutePfade $cmdN $cwd)
     if ($nurUmleitung) {
         $found = @()

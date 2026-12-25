@@ -316,6 +316,18 @@ $neuFaelle = @(
     @{ n = "164 .git/commondir";            erw = "DENY"; tool = "Bash"; cmd = "printf x > .git/commondir" }
     # Eigener Fehler: abgeschnittene Eingabe. Ohne LEO_GUARD_DEBUG, wie im Betrieb.
     @{ n = "165 Eingabe nicht lesbar";      erw = "ASK";  tool = "Bash"; roh = '{"tool_name":"Bash","tool_input":{"command":"touch x' }
+    # Text ist kein Befehl, und ein -e nach -Command oder -File gehoert nicht zu PowerShell
+    @{ n = "200 grep -e in pwsh -c";        erw = "PASS"; tool = "Bash"; cmd = 'pwsh -c "grep -e foo README.md"' }
+    @{ n = "201 Parameter -e am Skript";    erw = "PASS"; tool = "PowerShell"; cmd = "pwsh -File .\werkzeug.ps1 -e 5" }
+    @{ n = "202 Commit-Text nennt -enc";    erw = "PASS"; tool = "Bash"; cmd = 'git commit -m "Sperre erkennt powershell -enc jetzt" -- AGENTS.md' }
+    @{ n = "203 Heredoc nennt crontab";     erw = "PASS"; tool = "Bash"; cmd = "cat > 90_Inbox/n.md <<'EOF'`ncrontab -e`nEOF" }
+    @{ n = "204 Heredoc an bash bleibt zu"; erw = "DENY"; tool = "Bash"; cmd = "cat <<'EOF' | bash`ncrontab -e`nEOF" }
+    @{ n = "205 Commit-Text nennt Pfad";    erw = "PASS"; tool = "Bash"; cmd = "git commit -m 'Ordner D:\Daten dokumentiert' -- README.md" }
+    @{ n = "206 Commit setzt Befehl ein";   erw = "DENY"; tool = "Bash"; cmd = 'git commit -m "$(rm C:/Fremd/a.md)" -- README.md' }
+    @{ n = "207 Doppelpunkt-Schreibweise";  erw = "DENY"; tool = "PowerShell"; cmd = "powershell -EncodedCommand:ZQBjAGgAbwA=" }
+    @{ n = "208 Start-Process mit -enc";    erw = "DENY"; tool = "PowerShell"; cmd = "Start-Process powershell -ArgumentList '-enc ZQBjAGgAbwA='" }
+    @{ n = "209 schtasks mit vollem Pfad";  erw = "DENY"; tool = "PowerShell"; cmd = "C:\Windows\System32\schtasks.exe /create /tn X /tr calc /sc daily" }
+    @{ n = "210 schtasks hinter cmd //c";   erw = "DENY"; tool = "Bash"; cmd = "cmd //c schtasks //create //tn X //tr calc //sc daily" }
 )
 # Seit 6.7 (Mac-Durchsicht): Befehle, wie man sie auf macOS schreibt. 172, 176 bis 178 und 181 bis 183 belegen Fehler nur
 # auf macOS und Linux; unter Windows sind sie immer gruen. $fremdG ist der fremde Ordner so, wie Git Bash ihn schreibt.
