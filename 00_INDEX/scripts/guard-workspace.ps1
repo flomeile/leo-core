@@ -283,12 +283,25 @@ if ($tool -in @("Bash", "PowerShell")) {
     # Text ist kein Befehl: Commit-Nachricht, echo, grep-Muster und der Inhalt eines Heredocs oder Here-Strings fallen vor
     # den zwei folgenden Pruefungen weg. Nicht, wenn eine Shell den Text bekommt (| bash, iex, eval, bash -c "$(cat <<...)")
     # oder er selbst einen Befehl einsetzt ($(...), Backtick); dann bleibt alles stehen.
+    # Steht der Text selbst in einem Zitat (sh -c 'git commit -m "' ; <Befehl> ; echo '"'), endet er woanders als gedacht
+    # und bleibt ebenfalls stehen.
+    function Get-OffenesZitat([string]$vor) {
+        if ([regex]::Replace($vor, '"[^"]*"|''[^'']*''', '') -match '["'']') { return $Matches[0] }
+        return ''
+    }
     $ohneText = $cmd
     if ($cmd -notmatch '(?i)\|\s*(?:\S*[\\/])?(?:bash|sh|zsh|pwsh|powershell|cmd|iex|Invoke-Expression)\b|\b(?:iex|Invoke-Expression)\b|<<<|\b(?:bash|sh|zsh)\s+<<|\beval\b|<\(\s*(?:cat|tee)\b|\b(?:bash|sh|zsh|pwsh|powershell)\s[^\r\n;&|]*\$\(|[\\`]["'']') {
-        $ohneText = [regex]::Replace($ohneText, '(?ms)((?:^|[;&|({])[ \t]*(?:cat|tee|git\s[^\r\n|;&]*?\bcommit|gh\s+(?:pr|issue|release))\b[^\r\n|]*?<<-?[ \t]*(["''])(\w+)\2[^\r\n|]*)\r?\n.*?^[ \t]*\3[ \t]*(?=\r?$|\))', '$1')
+        $sauber = ''; $pos = 0
+        foreach ($m in [regex]::Matches($ohneText, '(?ms)((?:^|[;&|({])[ \t]*(?:cat|tee|git\s[^\r\n|;&]*?\bcommit|gh\s+(?:pr|issue|release))\b[^\r\n|]*?<<-?[ \t]*(["''])(\w+)\2[^\r\n|]*)\r?\n.*?^[ \t]*\3[ \t]*(?=\r?$|\))')) {
+            $sauber += $ohneText.Substring($pos, $m.Index - $pos); $pos = $m.Index + $m.Length
+            $davor = $sauber + $m.Value.Substring(0, 1)
+            $offen = Get-OffenesZitat $davor
+            $sauber += $(if (-not $offen -or ($offen -eq '"' -and $davor.EndsWith('$('))) { $m.Groups[1].Value } else { $m.Value })
+        }
+        $ohneText = $sauber + $ohneText.Substring($pos)
         $ohneText = [regex]::Replace($ohneText, '(?ms)@''[ \t]*\r?\n.*?^''@', "''")
         $textRx = '(?is)((?:^|[\r\n;&|({])\s*(?:git\s+(?:-C\s+(?:"[^"]*"|''[^'']*''|\S+)\s+)?(?:commit|log|grep|tag)|gh\s+(?:pr|issue|release)|echo|printf|grep|rg|Select-String|sls|findstr|Write-Output|Write-Host)\b(?:[^"''\r\n;&|]|""|'''')*)(?:"(?!")[^"`$]*"|''(?!'')[^'']*'')'
-        for ($i = 0; $i -lt 20; $i++) { $vor = $ohneText; $ohneText = [regex]::Replace($ohneText, $textRx, '$1""'); if ($ohneText -ceq $vor) { break } }
+        for ($i = 0; $i -lt 20; $i++) { $vor = $ohneText; $ohneText = [regex]::Replace($vor, $textRx, { param($m) if (Get-OffenesZitat ($vor.Substring(0, $m.Index) + $m.Groups[1].Value)) { $m.Value } else { $m.Groups[1].Value + '""' } }); if ($ohneText -ceq $vor) { break } }
     }
     # Kodierter Befehl (powershell -enc, -EncodedCommand, seit 6.7): Seinen Inhalt kann keine Sperre lesen. Nach -Command,
     # -File oder einer .ps1 gehoert ein "-e" nicht mehr zu PowerShell (pwsh -c "grep -e x"). Strich auch typografisch.
@@ -349,6 +362,9 @@ if ($tool -in @("Bash", "PowerShell")) {
         '\bcurl(?:\.exe)?\b[^|;&\r\n]*\s(?:-[a-zA-Z]*[oO]\b|-o\S|--output|--remote-name)(?!\s*[''"]?(?:/dev/null|\$null|NUL)\b)','\bwget\b[^|;&\r\n]*\s(?:-[a-zA-Z]*[OP]\b|--output-document|--directory-prefix)',
         '\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm|curl|wget)\b[^|;\r\n]*\s-OutFile\b','\bStart-BitsTransfer\b',
         '\bExpand-Archive\b','\bCompress-Archive\b','\btar\b[^|;&\r\n]*\s-?[a-zA-Z]*[xc][a-zA-Z]*\s','\bunzip\b(?!\s+-[lptvZ]\w*\s)','\b7za?(?:\.exe)?\s+[xeau]\b',
+        # sed ohne -i schreibt mit w, uniq in sein zweites Argument, less mit -o und -O in eine Datei.
+        '\bsed\b[^\r\n]*(?:(?<![A-Za-z\\])[gpiImMe0-9]*w\s+|[0-9$]w)(?:/|~|[A-Za-z]:[\\/])','\bless\b[^|;&\r\n]*\s-[a-zA-Z]*o',
+        '\buniq\b(?:\s+(?>-[fsw]\s+\d+|-\S+))*(?:\s+(?![-<>\d]*[<>])(?!-)(?:"[^"]*"|''[^'']*''|[^\s;|&<>"'']+)){2}',
         '\bmklink\b','\bln\s+-','\binstall\s+-','\bdd\s+[^|;&\r\n]*\bof=','\brsync\b','\btruncate\b'
     )
 
@@ -373,7 +389,7 @@ if ($tool -in @("Bash", "PowerShell")) {
     $isWrite = $false
     foreach ($v in $writeVerbs) { if ($cmd -match $v) { $isWrite = $true; break } }
     # Kurze Befehlswoerter (seit 6.7) zaehlen nur an Befehlsstelle und ausserhalb von Zitaten: "grep 'a\|copy b'" ist Lesen.
-    $kurzRx = '(?im)(?:^|[;&|({]|\bcmd(?:\.exe)?\s+/c)\s*"?(?:copy|move|ren|rename|rd|md|ri|rni|mi|ni|cpi|ac|clc|sc|sp|ln|ditto)\s'
+    $kurzRx = '(?im)(?:^|[;&|({]|\bcmd(?:\.exe)?\s+/c)\s*"?(?:copy|move|ren|rename|rd|md|ri|rni|mi|ni|cpi|ac|clc|sc|sp|(?:[^\s;&|()'']*/)?(?:ln|ditto))\s(?!\s*[-+*/]?=\s)'
     if (-not $isWrite) { foreach ($t in (@($ohneZitat) + $verschachtelt)) { if ($t -match $kurzRx) { $isWrite = $true; break } } }
 
     # Einfache Umleitung der Standardausgabe in eine Datei (seit 4.8): "printf x > ziel"
@@ -438,7 +454,11 @@ if ($tool -in @("Bash", "PowerShell")) {
     # ein ($(...), Backtick).
     $cmdO = $cmd
     foreach ($i in 1..3) {
-        $cmdO = [regex]::Replace($cmdO, '(\bgit\b[^;&|\r\n]*?\scommit\b[^;&|\r\n]*?\s(?:--message|-[a-zA-Z]*m)[=\s]\s*)(?:''[^'']*''|"(?:(?!\$\(|`)[^"])*")', '${1}')
+        $cmdO = [regex]::Replace($cmdO, '(\bgit\b[^;&|\r\n]*?\scommit\b[^;&|\r\n]*?\s(?:--message|-[a-zA-Z]*m)[=\s]\s*)(?:''[^'']*''|"(?:(?!\$\(|`)[^"])*")', {
+            param($m)
+            if (Get-OffenesZitat ($cmdO.Substring(0, $m.Index) + $m.Groups[1].Value)) { return $m.Value }
+            return $m.Groups[1].Value
+        })
     }
     $cmdN = Expand-BekannteVariablen $cmdO
     # Das Programm von sed ist kein Pfad (seit 6.7): "0,/^x$/s//y/" las sich als Laufwerk S:. Entfernt wird nur das zitierte
@@ -449,7 +469,10 @@ if ($tool -in @("Bash", "PowerShell")) {
     $cmdN = [regex]::Replace($cmdN, ('(\bsed\b(?:\s+-(?:[a-zA-Z]*i(?:\.\w+)?' + $sedEndung + '(?=\s)|[a-zA-Z-]+))*\s+)(''[^'']*''|"[^"]*")((?:\s+-e\s+(?:''[^'']*''|"[^"]*"))*)'), {
         param($m)
         $prog = $m.Groups[2].Value + $m.Groups[3].Value
-        if ($prog -match '(?<![A-Za-z0-9])[a-zA-Z]:[\\/]' -or $prog -cmatch '(?:^.|[;{}/0-9$!\s|#,:@%+~][gpiImMe0-9]*)w\s+\S|(?:^.\s*|[;{}]\s*|[0-9$!])e\s+\S|/e\s+[^\s/]|[/|#,:@%+~][gpiImM0-9]*e[gpiImM0-9]*[;}"'']') { return $m.Value }
+        if ($prog -match '(?<![A-Za-z0-9])[a-zA-Z]:[\\/]' -or $prog -cmatch '(?:^.|[^A-Za-z\\][gpiImMe0-9]*)[wW]\s+\S|(?:^.|[;{}]\s*|\s-e\s+["''])[0-9$,]*!?\s*e\s*\S|(?:^.\s*|[;{}]\s*|[0-9$!])e\s+\S|/e\s+[^\s/]|[/|#,:@%+~][gpiImM0-9]*e[gpiImM0-9]*[;}"'']') { return $m.Value }
+        # Ohne Leerzeichen (s/a/b/w/ziel, 1w/ziel) zaehlt w nur an Befehlsstelle, sonst traefe es auch s/w/x/.
+        $wRx = '((?<=^[''"]|[;{}\s''"])(?:[0-9$]*s([^A-Za-z0-9\s\\])(?:\\.|(?!\2)[^\\])*\2(?:\\.|(?!\2)[^\\])*\2[gpiImMe0-9]*|(?:[0-9$,]+|/(?:\\.|[^/\\])*/[IM]*)?!?)[wW])(?=/|~|[A-Za-z]:[\\/])'
+        if ($prog -cmatch $wRx) { return $m.Groups[1].Value + [regex]::Replace($prog, $wRx, '$1 ') }
         # Kommt das Programm erst danach mit -e oder -f, ist das erste zitierte Wort eine Datei und bleibt stehen.
         $rest = ([regex]::Replace(($m.Groups[3].Value + $cmdN.Substring($m.Index + $m.Length)), '''[^'']*''|"[^"]*"', ' ') -split '[;|&\r\n]')[0]
         if ($m.Groups[1].Value -cnotmatch '\s-[a-zA-Z]*[ef]\s+$' -and $rest -cmatch '\s(?:-[a-zA-Z]*[ef]|--expression|--file)') { return $m.Value }

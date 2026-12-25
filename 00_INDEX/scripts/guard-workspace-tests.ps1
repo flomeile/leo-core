@@ -385,6 +385,26 @@ $neuFaelle += @(
     # Ohne die atomare Gruppe wuchs die Suche mit jedem Zitat auf das Doppelte und lief ins Zeitlimit des Hooks.
     @{ n = "224 viele Zitate, kein Haenger"; erw = "PASS"; tool = "Bash"; cmd = "python x.py powershell " + (@(1..40 | ForEach-Object { "`"wort $_ mit text`"" }) -join ' ') }
 )
+# Nachtpruefung 25.12.2026: weitere Schreibweisen von sed, Text in einem fremden Zitat, Lesebefehle mit Ausgabedatei.
+$neuFaelle += @(
+    @{ n = "225 sed w ohne Leerzeichen";    erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak 's/a/b/w$fremdS/x.md' README.md" }
+    @{ n = "226 sed W mit Adresse";         erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak '/a/W $fremdS/x.md' README.md" }
+    @{ n = "227 sed w im zweiten -e";       erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak -e 's/a/b/' -e 'w $fremdS/x.md' README.md" }
+    @{ n = "228 sed e ohne Leerzeichen";    erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak '1ecp README.md $fremdG/x.md' README.md" }
+    @{ n = "229 sed ersetzt den Buchst. w"; erw = "PASS"; tool = "Bash"; cmd = "sed -i.bak 's/w/x/' README.md" }
+    @{ n = "230 sed -n mit w";              erw = "DENY"; tool = "Bash"; cmd = "sed -n '1,5w $fremdS/x.md' README.md" }
+    @{ n = "231 sed liest Fremdes";         erw = "PASS"; tool = "Bash"; cmd = "sed 's/w/x/' $fremdS/a.txt" }
+    @{ n = "232 ln mit vollem Pfad";        erw = "DENY"; tool = "Bash"; cmd = "/bin/ln README.md $fremdS/x.md" }
+    @{ n = "233 Python-Variable ln liest";  erw = "PASS"; tool = "Bash"; cmd = "python - <<'EOF'`nln = open('$fremdS/x.csv').read()`nEOF" }
+    @{ n = "234 Commit-Text in fremdem Zitat"; erw = "DENY"; tool = "Bash"; cmd = "sh -c 'git commit -m `"' ; cp README.md $fremdS/x.md ; echo '`"'" }
+    @{ n = "235 dasselbe mit crontab";      erw = "DENY"; tool = "Bash"; cmd = "sh -c 'true; git commit -m `"' ; crontab plan.txt ; echo '`"'" }
+    @{ n = "236 Heredoc in fremdem Zitat";  erw = "DENY"; tool = "Bash"; cmd = "sh -c 'true; cat <<`"A`"`nx`n'`ncrontab plan.txt`nA" }
+    @{ n = "237 zwei Heredocs, Apostroph";  erw = "PASS"; tool = "Bash"; cmd = "cat > 90_Inbox/a.md <<'EOF'`ngeht's`nEOF`ncat > 90_Inbox/b.md <<'EOF'`ncrontab -e`nEOF" }
+    @{ n = "238 uniq schreibt";             erw = "DENY"; tool = "Bash"; cmd = "uniq 'README.md' '$fremdG/x.md'" }
+    @{ n = "239 uniq liest Fremdes";        erw = "PASS"; tool = "Bash"; cmd = "uniq -f 1 $fremdG/a.txt 2>/dev/null" }
+    @{ n = "240 less -o schreibt";          erw = "DENY"; tool = "Bash"; cmd = "less -o '$fremdG/x.md' README.md" }
+    @{ n = "241 Copy-Item in Klammern";     erw = "DENY"; tool = "PowerShell"; cmd = "New-Item a.md; Get-Content (Copy-Item README.md '$fremdS/x.md' -PassThru)" }
+)
 if (-not $IsMacOS) {
     $neuFaelle += , @{ n = "199 GNU-sed -i '' und Datei"; erw = "DENY"; tool = "Bash"; cmd = "sed -n -i '' '$fremdG/a.txt'" }
 }
