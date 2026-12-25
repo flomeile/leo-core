@@ -33,7 +33,7 @@ function Roh($eingabe, [string]$rohtext = '', [string]$argumente = '', [hashtabl
     if ($psi.EnvironmentVariables.ContainsKey('LEO_REPO_PFAD')) { $psi.EnvironmentVariables.Remove('LEO_REPO_PFAD') }
     foreach ($k in $umgebung.Keys) { $psi.EnvironmentVariables[$k] = [string]$umgebung[$k] }
     $p = [System.Diagnostics.Process]::Start($psi)
-    $b = (New-Object System.Text.UTF8Encoding($false)).GetBytes($json)
+    $b = (New-Object System.Text.UTF8Encoding($false)).GetBytes([string]$json)
     $p.StandardInput.BaseStream.Write($b, 0, $b.Length); $p.StandardInput.Close()
     $out = $p.StandardOutput.ReadToEnd(); $err = $p.StandardError.ReadToEnd(); $p.WaitForExit()
     if ($err.Trim()) { $out += "`nSTDERR: " + $err.Trim() }
@@ -261,6 +261,16 @@ foreach ($d in @($hook, (Join-Path $PSScriptRoot 'sicherheitsmail.json'))) {
     $bytes = [System.IO.File]::ReadAllBytes($d)
     if (@($bytes | Where-Object { $_ -gt 127 }).Count -eq 0) { $gruen++; 'OK    ASCII-only: ' + (Split-Path -Leaf $d) } else { 'FEHLT ASCII-only: ' + (Split-Path -Leaf $d) }
 }
+
+# Seit 6.7: kaputte und kodierte Umlaute (rohes HTML, rohe Mail, falsche Zeichentabelle) und Mails ohne das Wort Code
+$ae = [string][char]0xE4
+foreach ($v in @(@('HTML-Umlaut', '&auml;'), @('HTML-Zahl', '&#228;'), @('Mail-Kodierung', '=C3=A4'), @('Ersatzzeichen', [string][char]0xFFFD), @('Fragezeichen', '?'), @('doppelt kodiert', ([string][char]0xC3 + [char]0xA4)), @('richtiger Umlaut', $ae))) {
+    PruefeAusgabe ('Umlaut ' + $v[0] + ': Mail mit Code ausgeblendet') (PostTool 'Bash' @{ command = 'cat mail.txt' } @{ stdout = ('Ihr Best' + $v[1] + 'tigungscode lautet 482913. Beispiel AG'); stderr = '' }) $true '482913'
+}
+PruefeAusgabe 'ohne das Wort Code, deutsch: ausgeblendet' (PostTool 'Bash' @{ command = 'cat mail.txt' } @{ stdout = 'Verwende 482913, um dich bei Beispiel anzumelden.'; stderr = '' }) $true '482913'
+PruefeAusgabe 'ohne das Wort Code, englisch: ausgeblendet' (PostTool 'Bash' @{ command = 'cat mail.txt' } @{ stdout = 'Use 482913 to sign in to Example.'; stderr = '' }) $true '482913'
+PruefeAusgabe 'Zahl im Satz ohne Anmeldung, deutsch: bleibt' (PostTool 'Bash' @{ command = 'cat notiz.txt' } @{ stdout = 'Nutzen Sie 1500 Franken, um den Raum zu mieten.'; stderr = '' }) $false
+PruefeAusgabe 'Zahl im Satz ohne Anmeldung, englisch: bleibt' (PostTool 'Bash' @{ command = 'cat notiz.txt' } @{ stdout = 'Use 1500 watts to test the heater.'; stderr = '' }) $false
 
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 ''

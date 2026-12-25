@@ -1017,11 +1017,11 @@ if (-not (Test-Path $guardSkript)) {
     } elseif ($guardSettingsText -notmatch "guard-read") {
         Add-Check "FAIL" $cat ".claude\settings.json haengt guard-read.ps1 nicht als PreToolUse-Hook ein. Dein Agent kann dann alles auf diesem Rechner lesen. Eintrag aus der Zielversion ergaenzen (Skill leo-mechanik-update, Kategorie B)."
     } elseif (-not (Test-Path $sperrLib)) {
-        Add-Check "FAIL" $cat "00_INDEX\scripts\lib\arbeitsbereich.ps1 fehlt. Ohne diese gemeinsame Logik lassen guard-read.ps1 und guard-workspace.ps1 alles durch, ohne einen Fehler zu zeigen. Datei aus der Zielversion holen (Skill leo-mechanik-update)."
+        Add-Check "FAIL" $cat "00_INDEX\scripts\lib\arbeitsbereich.ps1 fehlt. Ohne diese gemeinsame Logik koennen guard-read.ps1 und guard-workspace.ps1 nichts pruefen und fragen bei jedem Aufruf nach. Datei aus der Zielversion holen (Skill leo-mechanik-update)."
     } else {
         # Selbsttest seit 5.0: Ein Lesezugriff auf eine erfundene Datei im Benutzerordner muss
-        # blockiert werden. Ein Fehler in Hook oder Bibliothek liesse ihn still durch, weil die
-        # Hooks bei einem eigenen Fehler durchlassen, statt den Betrieb anzuhalten.
+        # blockiert werden. Bei einem Fehler in Hook oder Bibliothek fragt der Hook seit 6.7 nur nach, statt zu sperren
+        # (bis 6.6 liess er still durch); beides ist hier ein Befund.
         $sperrStand = & { param($l, $r) . $l; $ab = Get-Arbeitsbereich $r; @{ frei = @($ab.freigaben); sperren = @($ab.sperren); weit = @($ab.freigaben | Where-Object { Test-ZuWeit $_ }) } } $sperrLib $repo
         $probeBasis = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
         $probe = Join-Path $probeBasis ("leo-sperrprobe-" + [System.Guid]::NewGuid().ToString('N') + ".txt")
@@ -1029,7 +1029,7 @@ if (-not (Test-Path $guardSkript)) {
         $probeExe = if ($guardIsWindows) { 'powershell' } else { 'pwsh' }
         $probeAntwort = $probeJson | & $probeExe -NoProfile -ExecutionPolicy Bypass -File $readGuardSkript 2>&1 | Out-String
         if ($probeAntwort -notmatch '"permissionDecision"\s*:\s*"deny"') {
-            Add-Check "FAIL" $cat "Selbsttest der Standardsperre: Ein Lesezugriff ausserhalb des Arbeitsbereichs ging durch. Hook oder lib\arbeitsbereich.ps1 sind beschaedigt; die Regressionsreihe 00_INDEX\scripts\guard-read-tests.ps1 zeigt, wo."
+            Add-Check "FAIL" $cat "Selbsttest der Standardsperre: Ein Lesezugriff ausserhalb des Arbeitsbereichs wurde nicht gesperrt. Hook oder lib\arbeitsbereich.ps1 sind beschaedigt; die Regressionsreihe 00_INDEX\scripts\guard-read-tests.ps1 zeigt, wo."
         } else {
             Add-Check "OK" $cat ("Standardsperre eingehaengt und im Selbsttest wirksam: Ausserhalb von Repo, Archiv, Artifacts und Scratchpad ist Lesen und Schreiben zu. " + $sperrStand.frei.Count + " Freigabe(n) in freigegebene-pfade.txt, " + $sperrStand.sperren.Count + " Sperre(n) in gesperrte-pfade.txt.")
             foreach ($w in $sperrStand.weit) {
@@ -1107,8 +1107,12 @@ Write-Output "Portabilitaets-Checks erledigt."
 # danach die Memory-Datei loeschen. Diese Pruefung meldet deshalb jeden
 # Fuellstand groesser 0 als Handlungsbedarf.
 $cat = "Harness-Memory"
-$memSlug = ($repo -replace ':', '-' -replace '[\\/]', '-')
-$memPath = Join-Path $env:USERPROFILE ".claude\projects\$memSlug\memory"
+# Seit 6.7: Claude Code ersetzt im Ordnernamen jedes Zeichen ausser Buchstaben und Ziffern durch einen Bindestrich
+# (wie lib\arbeitsbereich.ps1). Vorher suchte der Check bei Leerzeichen, Punkt oder Umlaut im Repo-Pfad am falschen Ort;
+# auf einem Mac fehlte ausserdem USERPROFILE.
+$memBasis = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
+$memSlug = ($repo -replace '[^A-Za-z0-9]', '-')
+$memPath = Join-Path (Join-Path (Join-Path (Join-Path $memBasis '.claude') 'projects') $memSlug) 'memory'
 if (-not (Test-Path $memPath)) {
     Add-Check "INFO" $cat "Harness-Memory-Pfad nicht gefunden ($memPath) - evtl. anderes Harness/Benutzer. Keine Aktion."
 } else {
@@ -1334,8 +1338,15 @@ $fmExemptPrefix = @("02_Skills/", "03_Sessionlogs/", "00_INDEX/", "04_Changelog/
 $fmExemptNames  = @("AGENTS.md", "CLAUDE.md", "GEMINI.md", "_INDEX.md", "README.md")
 # Anlagedatum je Datei in EINEM git-Aufruf bestimmen (pro Datei waere es ~250 Aufrufe).
 $addDates = @{}
-$logOut = & git -C $repo log --diff-filter=A --date=format:%Y-%m-%d --format="D:%ad" --name-only -- "*.md" 2>$null
-if ($LASTEXITCODE -eq 0) {
+# core.quotePath=false (seit 6.7): Sonst schreibt Git Umlaute als "\303\244", und die Datei faellt still aus der Pruefung.
+# Gelesen wird die Ausgabe als UTF-8; die Konsole nimmt sonst ihre eigene Codepage.
+$prevEnc = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $logOut = & git -C $repo -c core.quotePath=false log --diff-filter=A --date=format:%Y-%m-%d --format="D:%ad" --name-only -- "*.md" 2>$null
+    $logCode = $LASTEXITCODE
+} finally { [Console]::OutputEncoding = $prevEnc }
+if ($logCode -eq 0) {
     $curDate = $null
     foreach ($line in @($logOut)) {
         $l = "$line".Trim()

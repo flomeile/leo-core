@@ -412,10 +412,10 @@ function Test-Befehle([string]$text, [string]$cwd, $erlaubt, [int]$tiefe) {
                 for ($m = $k + 1; $m -lt $w.Count - 1; $m++) {
                     $o = ([string]$w[$m].t).ToLower()
                     if ($o -match '^-(e|ec|en[a-z]*)$' -and ($o -in @('-e', '-ec') -or 'encodedcommand'.StartsWith($o.Substring(1)))) {
-                        $dekodiert = $null
-                        try { $dekodiert = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([string]$w[$m + 1].t)) } catch { $dekodiert = $null }
-                        if ($null -eq $dekodiert) { Write-Deny $startGrund }
-                        Test-Befehle $dekodiert $cwd $erlaubt ($tiefe + 1)
+                        # Kodierte Befehle sind seit 6.7 ueberall gesperrt (guard-workspace.ps1), deshalb wird hier nichts mehr
+                        # entschluesselt. Die Zeile dafuer kam mit 6.0 dazu, stand nur in dieser Sperre, und nur diese Sperre
+                        # hielt ein Virenschutz fuer eine Bedrohung (Issue #15); dass sie der Ausloeser war, ist nicht gemessen.
+                        Write-Deny $startGrund
                     }
                 }
             }

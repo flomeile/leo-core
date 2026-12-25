@@ -12,6 +12,9 @@
 #
 # AUFRUF (es wird nichts geschrieben, nur geurteilt):
 #   pwsh -NoProfile -ExecutionPolicy Bypass -File "<Repo>\00_INDEX\scripts\guard-workspace-tests.ps1"
+# NICHT AUS DEM SCRATCHPAD (seit 6.7): Liegt das Repo, dessen Reihe laeuft, direkt im Scratchpad oder Temp-Ordner, fuehrt
+# ".." in den erlaubten Scratchpad, und die Ausbruchsfaelle (22, 23, 25, 27, 28, 32, 99, 118) melden PASS statt DENY. Das ist
+# kein Fehler der Sperre; die Kopie gehoert an einen anderen Ort oder zwei Ordner tiefer in einen eigenen Unterordner.
 # Optional gegen eine Arbeitskopie, BEVOR sie scharfgeschaltet wird:
 #   ... -File <diese Datei> -Skript "<Repo>\00_INDEX\scripts\guard-workspace-neu.ps1"
 #
@@ -217,6 +220,7 @@ $freigabeFaelle = @(
     @{ n = "88 sperre-haerten.ps1 git add"; erw = "PASS"; tool = "Bash"; cmd = "git add 00_INDEX/scripts/sperre-haerten.ps1" }
     @{ n = "90 sperre-haerten -Pruefen";    erw = "PASS"; tool = "PowerShell"; cmd = "powershell -NoProfile -File 00_INDEX\scripts\sperre-haerten.ps1 -Pruefen" }
     @{ n = "91 -Pruefen mit -Entfernen";    erw = "DENY"; tool = "PowerShell"; cmd = "powershell -NoProfile -File 00_INDEX\scripts\sperre-haerten.ps1 -Pruefen -Entfernen" }
+    @{ n = "91b sperre-haerten -Zurueck";   erw = "DENY"; tool = "PowerShell"; cmd = "powershell -NoProfile -File 00_INDEX\scripts\sperre-haerten.ps1 -Pruefen -Zurueck" }
     @{ n = "89 hooks-einrichten erlaubt";   erw = "PASS"; tool = "PowerShell"; cmd = "powershell -NoProfile -File 00_INDEX\scripts\hooks-einrichten.ps1 -Pruefen" }
 )
 if ($isWindowsHost) {
@@ -260,11 +264,166 @@ $profilFaelle = @(
     @{ n = "115 .gitignore frei";           erw = "PASS"; tool = "Write"; file = (Join-Path $repo '.gitignore') }
     @{ n = "108 cat dann tee auf settings"; erw = "DENY"; tool = "Bash"; cmd = "cat a.json | tee `"$(Join-Path $claudeDir 'settings.json')`"" }
 )
-$faelle = @(if ($isWindowsHost) { $windowsFaelle } else { $posixFaelle }) + $folgeFaelle + $freigabeFaelle + $profilFaelle
+# Seit 6.7: Schreibbefehle, die auf der Liste fehlten, dauerhafte Ausfuehrung, kodierte Befehle, Inneres eines Worktrees,
+# eigener Fehler der Sperre. $fremd ist ein erfundener Ordner ausserhalb; nichts davon wird ausgefuehrt.
+$fremd = if ($isWindowsHost) { 'C:\Fremd' } else { '/srv/fremd' }
+$fremdS = $fremd -replace '\\', '/'
+$neuFaelle = @(
+    @{ n = "120 sed -i ausserhalb";         erw = "DENY"; tool = "Bash"; cmd = "sed -i 's/a/b/' $fremdS/a.txt" }
+    @{ n = "121 sed -E -i ausserhalb";      erw = "DENY"; tool = "Bash"; cmd = "sed -E -i 's/a/b/' $fremdS/a.txt" }
+    @{ n = "122 sed -n nur lesen";          erw = "PASS"; tool = "Bash"; cmd = "sed -n '1,20p' $fremdS/a.txt" }
+    @{ n = "123 perl -i ausserhalb";        erw = "DENY"; tool = "Bash"; cmd = "perl -pi -e 's/a/b/' $fremdS/a.txt" }
+    @{ n = "124 git clone ausserhalb";      erw = "DENY"; tool = "Bash"; cmd = "git clone https://example.org/a/b $fremdS/b" }
+    @{ n = "125 git -C commit ausserhalb";  erw = "DENY"; tool = "Bash"; cmd = "git -C '$fremdS/ein projekt' commit -m x" }
+    @{ n = "126 git -C log frei";           erw = "PASS"; tool = "Bash"; cmd = "git -C '$fremdS/ein projekt' log --oneline -3" }
+    @{ n = "127 git -C Archiv commit frei"; erw = "PASS"; tool = "Bash"; cmd = "git -C '$archiv' commit -m x -- a.pdf" }
+    @{ n = "128 curl -o ausserhalb";        erw = "DENY"; tool = "Bash"; cmd = "curl -sL https://example.org/x -o $fremdS/x.zip" }
+    @{ n = "129 curl -sLo ausserhalb";      erw = "DENY"; tool = "Bash"; cmd = "curl -sLo $fremdS/x.zip https://example.org/x" }
+    @{ n = "130 curl nur abrufen";          erw = "PASS"; tool = "Bash"; cmd = "curl -s https://example.org/x | head -5" }
+    @{ n = "131 curl -o /dev/null";         erw = "PASS"; tool = "Bash"; cmd = "cat $fremdS/a.txt; curl -s -o /dev/null -w '%{http_code}' https://example.org/" }
+    @{ n = "132 wget -O ausserhalb";        erw = "DENY"; tool = "Bash"; cmd = "wget -O $fremdS/x.zip https://example.org/x" }
+    @{ n = "133 iwr -OutFile ausserhalb";   erw = "DENY"; tool = "PowerShell"; cmd = "iwr https://example.org/x -OutFile $fremd/x.zip" }
+    @{ n = "134 Expand-Archive ausserhalb"; erw = "DENY"; tool = "PowerShell"; cmd = "Expand-Archive a.zip -DestinationPath $fremd" }
+    @{ n = "135 tar entpacken ausserhalb";  erw = "DENY"; tool = "Bash"; cmd = "tar -xf a.tar -C $fremdS" }
+    @{ n = "136 tar nur auflisten";         erw = "PASS"; tool = "Bash"; cmd = "tar -tf $fremdS/a.tar" }
+    @{ n = "137 rsync ausserhalb";          erw = "DENY"; tool = "Bash"; cmd = "rsync -a ./notizen/ $fremdS/notizen/" }
+    @{ n = "138 dd of= ausserhalb";         erw = "DENY"; tool = "Bash"; cmd = "dd if=a.img of=$fremdS/a.img" }
+    @{ n = "139 ln -s ausserhalb";          erw = "DENY"; tool = "Bash"; cmd = "ln -s a.txt $fremdS/a.txt" }
+    @{ n = "140 copy nach Semikolon";       erw = "DENY"; tool = "PowerShell"; cmd = "`$x = 1; copy a.md $fremd/a.md" }
+    @{ n = "141 Wort copy im Suchtext";     erw = "PASS"; tool = "Bash"; cmd = "grep -n 'copy and move' $fremdS/a.txt" }
+    @{ n = "142 copy hinter Suchzeichen";   erw = "PASS"; tool = "Bash"; cmd = "ls $fremdS/; grep -n `"sync\|copy from`" 10_System/Technik.md" }
+    @{ n = "143 sed-Programm kein Pfad";    erw = "PASS"; tool = "Bash"; cmd = "sed -i '0,/^stand: 1`$/s//stand: 2/' 10_System/Technik.md" }
+    @{ n = "144 sed-Programm, Ziel fremd";  erw = "DENY"; tool = "Bash"; cmd = "sed -i '0,/^stand: 1`$/s//stand: 2/' $fremdS/a.md" }
+    @{ n = "145 sed schreibt mit w";        erw = "DENY"; tool = "Bash"; cmd = "sed -i 's/a/b/;w $fremdS/x.txt' 10_System/Technik.md" }
+    @{ n = "146 Register-ScheduledTask";    erw = "DENY"; tool = "PowerShell"; cmd = "Register-ScheduledTask -TaskName x -Action `$a -Trigger `$t"; muss = "eigenes Fenster" }
+    @{ n = "147 Task verschachtelt";        erw = "DENY"; tool = "Bash"; cmd = "pwsh -NoProfile -Command `"Register-ScheduledTask -TaskName x`"" }
+    @{ n = "148 schtasks /create";          erw = "DENY"; tool = "Bash"; cmd = "schtasks /create /tn x /tr calc.exe /sc daily" }
+    @{ n = "149 schtasks /query frei";      erw = "PASS"; tool = "Bash"; cmd = "schtasks /query /tn `"Mein Task`"" }
+    @{ n = "150 Get-ScheduledTask frei";    erw = "PASS"; tool = "PowerShell"; cmd = "Get-ScheduledTask -TaskName 'Mein *' | Select-Object TaskName" }
+    @{ n = "151 Suche nach dem Wort frei";  erw = "PASS"; tool = "Bash"; cmd = "grep -rn 'Register-ScheduledTask' 00_INDEX/scripts" }
+    @{ n = "152 Commit-Text frei";          erw = "PASS"; tool = "Bash"; cmd = "git commit -m 'Register-ScheduledTask dokumentiert' -- 10_System/Technik.md" }
+    @{ n = "153 reg add Autostart";         erw = "DENY"; tool = "Bash"; cmd = "reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v x /d calc.exe" }
+    @{ n = "154 Autostart PowerShell";      erw = "DENY"; tool = "PowerShell"; cmd = "New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name x -Value calc.exe" }
+    @{ n = "155 Autostart lesen frei";      erw = "PASS"; tool = "PowerShell"; cmd = "Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'" }
+    @{ n = "156 crontab ueber Pipe";        erw = "DENY"; tool = "Bash"; cmd = "echo '0 8 * * * x' | crontab -" }
+    @{ n = "157 crontab -l frei";           erw = "PASS"; tool = "Bash"; cmd = "crontab -l" }
+    @{ n = "158 launchctl bootstrap";       erw = "DENY"; tool = "Bash"; cmd = "launchctl bootstrap gui/501 x.plist" }
+    @{ n = "159 launchctl list frei";       erw = "PASS"; tool = "Bash"; cmd = "launchctl list" }
+    @{ n = "160 kodierter Befehl -enc";     erw = "DENY"; tool = "Bash"; cmd = "powershell -NoProfile -enc ZQBjAGgAbwA="; muss = "Klartext" }
+    @{ n = "161 -EncodedCommand";           erw = "DENY"; tool = "PowerShell"; cmd = "pwsh.exe -EncodedCommand ZQBjAGgAbwA=" }
+    @{ n = "162 -ExecutionPolicy frei";     erw = "PASS"; tool = "Bash"; cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File 00_INDEX/scripts/health-check.ps1" }
+    @{ n = "163 .git/worktrees gitdir";     erw = "DENY"; tool = "Write"; file = (Join-Path (Join-Path (Join-Path (Join-Path $repo '.git') 'worktrees') 'x') 'gitdir') }
+    @{ n = "164 .git/commondir";            erw = "DENY"; tool = "Bash"; cmd = "printf x > .git/commondir" }
+    # Eigener Fehler: abgeschnittene Eingabe. Ohne LEO_GUARD_DEBUG, wie im Betrieb.
+    @{ n = "165 Eingabe nicht lesbar";      erw = "ASK";  tool = "Bash"; roh = '{"tool_name":"Bash","tool_input":{"command":"touch x' }
+    # Text ist kein Befehl, und ein -e nach -Command oder -File gehoert nicht zu PowerShell
+    @{ n = "200 grep -e in pwsh -c";        erw = "PASS"; tool = "Bash"; cmd = 'pwsh -c "grep -e foo README.md"' }
+    @{ n = "201 Parameter -e am Skript";    erw = "PASS"; tool = "PowerShell"; cmd = "pwsh -File .\werkzeug.ps1 -e 5" }
+    @{ n = "202 Commit-Text nennt -enc";    erw = "PASS"; tool = "Bash"; cmd = 'git commit -m "Sperre erkennt powershell -enc jetzt" -- AGENTS.md' }
+    @{ n = "203 Heredoc nennt crontab";     erw = "PASS"; tool = "Bash"; cmd = "cat > 90_Inbox/n.md <<'EOF'`ncrontab -e`nEOF" }
+    @{ n = "204 Heredoc an bash bleibt zu"; erw = "DENY"; tool = "Bash"; cmd = "cat <<'EOF' | bash`ncrontab -e`nEOF" }
+    @{ n = "205 Commit-Text nennt Pfad";    erw = "PASS"; tool = "Bash"; cmd = "git commit -m 'Ordner D:\Daten dokumentiert' -- README.md" }
+    @{ n = "206 Commit setzt Befehl ein";   erw = "DENY"; tool = "Bash"; cmd = 'git commit -m "$(rm C:/Fremd/a.md)" -- README.md' }
+    @{ n = "207 Doppelpunkt-Schreibweise";  erw = "DENY"; tool = "PowerShell"; cmd = "powershell -EncodedCommand:ZQBjAGgAbwA=" }
+    @{ n = "208 Start-Process mit -enc";    erw = "DENY"; tool = "PowerShell"; cmd = "Start-Process powershell -ArgumentList '-enc ZQBjAGgAbwA='" }
+    @{ n = "209 schtasks mit vollem Pfad";  erw = "DENY"; tool = "PowerShell"; cmd = "C:\Windows\System32\schtasks.exe /create /tn X /tr calc /sc daily" }
+    @{ n = "210 schtasks hinter cmd //c";   erw = "DENY"; tool = "Bash"; cmd = "cmd //c schtasks //create //tn X //tr calc //sc daily" }
+)
+# Seit 6.7 (Mac-Durchsicht): Befehle, wie man sie auf macOS schreibt. 172, 176 bis 178 und 181 bis 183 belegen Fehler nur
+# auf macOS und Linux; unter Windows sind sie immer gruen. $fremdG ist der fremde Ordner so, wie Git Bash ihn schreibt.
+$fremdG = if ($isWindowsHost) { '/c/Fremd' } else { $fremd }
+$fremdE = $fremdS -replace '/', '\/'
+$neuFaelle += @(
+    @{ n = "172 perl-Programm kein Pfad";   erw = "PASS"; tool = "Bash"; cmd = "perl -pi -e 's/^stand: .*/stand: 2/' 10_System/Technik.md" }
+    @{ n = "173 perl mit Code @{";          erw = "DENY"; tool = "Bash"; cmd = "perl -pi -e 's/a/@{[unlink q($fremdE\/a.txt)]}/' 10_System/Technik.md" }
+    @{ n = "174 perl mit Code `${";         erw = "DENY"; tool = "Bash"; cmd = "perl -pi -e 's/a/`${\unlink q($fremdE\/a.txt)}/' 10_System/Technik.md" }
+    @{ n = "175 perl mit Code im Index";    erw = "DENY"; tool = "Bash"; cmd = "perl -pi -e 's/a/`$x[unlink q($fremdE\/a.txt)]/' 10_System/Technik.md" }
+    @{ n = "176 curl Accept */*";           erw = "PASS"; tool = "Bash"; cmd = "curl -sL -H 'Accept: */*' -o 90_Inbox/x.json https://example.org/a" }
+    @{ n = "177 sed -i.bak";                erw = "PASS"; tool = "Bash"; cmd = "sed -i.bak '/^`$/d' 10_System/Technik.md" }
+    @{ n = "178 sed mit Datum aus Shell";   erw = "PASS"; tool = "Bash"; cmd = "sed -i.bak `"s/^stand: .*/stand: `$(date +%F)/`" 10_System/Technik.md" }
+    @{ n = "179 sed, Datei vor -e";         erw = "DENY"; tool = "Bash"; cmd = "sed -i '$fremdG/a.txt' -e 's/a/b/'" }
+    @{ n = "180 sed, Shell-Befehl innen";   erw = "DENY"; tool = "Bash"; cmd = "sed -i `"s/a/`$(cp a.txt $fremdG/b.txt)/`" 10_System/Technik.md" }
+    @{ n = "184 crontab mit vollem Pfad";   erw = "DENY"; tool = "Bash"; cmd = "/usr/bin/crontab plan.txt"; muss = "eigenes Fenster" }
+    @{ n = "185 schtasks mit vollem Pfad";  erw = "DENY"; tool = "PowerShell"; cmd = "C:\Windows\System32\schtasks.exe /create /tn x /tr calc.exe" }
+    @{ n = "186 launchctl voller Pfad";     erw = "DENY"; tool = "Bash"; cmd = "/bin/launchctl bootstrap gui/501 x.plist" }
+    @{ n = "187 Anmeldeobjekt osascript";   erw = "DENY"; tool = "Bash"; cmd = "osascript -e 'tell application `"System Events`" to make login item at end with properties {path:`"/Applications/X.app`"}'" }
+    @{ n = "188 ln ohne -s ausserhalb";     erw = "DENY"; tool = "Bash"; cmd = "ln a.txt $fremdS/a.txt" }
+    @{ n = "189 ditto ausserhalb";          erw = "DENY"; tool = "Bash"; cmd = "ditto 10_System $fremdS/x" }
+    @{ n = "190 Wort ln in der Suche";      erw = "PASS"; tool = "Bash"; cmd = "ls $fremdS/; git log --oneline --grep ln" }
+    @{ n = "191 ls auf crontab";            erw = "PASS"; tool = "Bash"; cmd = "ls -l /usr/bin/crontab" }
+    @{ n = "192 grep nach schtasks";        erw = "PASS"; tool = "Bash"; cmd = "grep -n schtasks $fremdS/a.txt" }
+    @{ n = "193 /etc/crontab lesen";        erw = "PASS"; tool = "Bash"; cmd = "cat /etc/crontab; grep x --file=/etc/crontab" }
+    @{ n = "194 ln im Repo";                erw = "PASS"; tool = "Bash"; cmd = "ln -s a.md 90_Inbox/b.md && ln a.md 90_Inbox/c.md" }
+    @{ n = "195 crontab -l voller Pfad";    erw = "PASS"; tool = "Bash"; cmd = "/usr/bin/crontab -l; /bin/launchctl list" }
+    @{ n = "196 Datei namens crontab.txt";  erw = "PASS"; tool = "Bash"; cmd = "D=90_Inbox/crontab.txt; cat `$D" }
+    @{ n = "197 Commit-Text Anmeldeobjekt"; erw = "PASS"; tool = "Bash"; cmd = "git commit -m 'make login item dokumentiert' -- 10_System/Technik.md" }
+)
+# Die leere Endung als eigenes Wort gibt es nur im sed von macOS; unter Linux ist das Wort danach eine Datei.
+if (-not $IsLinux) {
+    $neuFaelle += @(
+        @{ n = "181 Mac-sed -i '' loescht";     erw = "PASS"; tool = "Bash"; cmd = "sed -i '' '/^`$/d' 10_System/Technik.md" }
+        @{ n = "182 Mac-sed -i '' ersetzt";     erw = "PASS"; tool = "Bash"; cmd = "sed -i '' 's/^stand: .*/stand: 2/' 10_System/Technik.md" }
+        @{ n = "183 Mac-sed -i '' -E";          erw = "PASS"; tool = "Bash"; cmd = "sed -i '' -E 's/[0-9]+/neu/' 10_System/Technik.md" }
+    )
+}
+$neuFaelle += , @{ n = "198 Mac-sed, Ziel fremd";       erw = "DENY"; tool = "Bash"; cmd = "sed -i '' 's/a/b/' $fremdS/a.txt" }
+# Zusammenfuehrung beider Aenderungen: Was als Archiv, sed-Programm oder Text wegfaellt, darf kein Ziel und kein Befehl sein.
+$neuFaelle += @(
+    @{ n = "211 unzip -qd Ziel zuerst";     erw = "DENY"; tool = "Bash"; cmd = "unzip -qd $fremdG 90_Inbox/a.zip" }
+    @{ n = "212 tar xCf Ziel zuerst";       erw = "DENY"; tool = "Bash"; cmd = "tar xCf $fremdG 90_Inbox/a.tar" }
+    @{ n = "213 Datei namens unzip";        erw = "DENY"; tool = "Bash"; cmd = "cp unzip $fremdG/unzip" }
+    @{ n = "214 unzip aus Fremdem ins Repo"; erw = "PASS"; tool = "Bash"; cmd = "unzip -o $fremdG/a.zip -d 90_Inbox/a" }
+    @{ n = "215 tar aus Fremdem ins Repo";  erw = "PASS"; tool = "Bash"; cmd = "cd 90_Inbox && tar -xzf $fremdG/a.tgz" }
+    @{ n = "216 sed, w hinter Schaltern";   erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak 's/a/b/gw $fremdG/b.txt' 10_System/Technik.md" }
+    @{ n = "217 sed, w hinter Strich";      erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak 's|a|b|w $fremdG/b.txt' 10_System/Technik.md" }
+    @{ n = "218 sed, e fuehrt aus";         erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak '1e cp a.txt $fremdG/b.txt' 10_System/Technik.md" }
+    @{ n = "219 bash -c mit Heredoc";       erw = "DENY"; tool = "Bash"; cmd = "bash -c `"`$(cat <<'EOF'`ncrontab plan.txt`nEOF`n)`"" }
+    @{ n = "220 eval mit Heredoc";          erw = "DENY"; tool = "Bash"; cmd = "eval `"`$(cat <<'EOF'`ncrontab plan.txt`nEOF`n)`"" }
+    @{ n = "221 bash <(Heredoc)";           erw = "DENY"; tool = "Bash"; cmd = "bash <(cat <<'EOF'`ncrontab plan.txt`nEOF`n)" }
+    @{ n = "222 git commit -F - Heredoc";   erw = "PASS"; tool = "Bash"; cmd = "git commit -q -F - -- a.md <<'EOF'`nBetreff`ncrontab -e ist gesperrt`nEOF" }
+    @{ n = "223 Commit-Text aus Heredoc";   erw = "PASS"; tool = "Bash"; cmd = "git commit -m `"`$(cat <<'EOF'`nBetreff`ncrontab -e ist gesperrt`nEOF`n)`" -- a.md" }
+    # Ohne die atomare Gruppe wuchs die Suche mit jedem Zitat auf das Doppelte und lief ins Zeitlimit des Hooks.
+    @{ n = "224 viele Zitate, kein Haenger"; erw = "PASS"; tool = "Bash"; cmd = "python x.py powershell " + (@(1..40 | ForEach-Object { "`"wort $_ mit text`"" }) -join ' ') }
+)
+# Nachtpruefung 25.12.2026: weitere Schreibweisen von sed, Text in einem fremden Zitat, Lesebefehle mit Ausgabedatei.
+$neuFaelle += @(
+    @{ n = "225 sed w ohne Leerzeichen";    erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak 's/a/b/w$fremdS/x.md' README.md" }
+    @{ n = "226 sed W mit Adresse";         erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak '/a/W $fremdS/x.md' README.md" }
+    @{ n = "227 sed w im zweiten -e";       erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak -e 's/a/b/' -e 'w $fremdS/x.md' README.md" }
+    @{ n = "228 sed e ohne Leerzeichen";    erw = "DENY"; tool = "Bash"; cmd = "sed -i.bak '1ecp README.md $fremdG/x.md' README.md" }
+    @{ n = "229 sed ersetzt den Buchst. w"; erw = "PASS"; tool = "Bash"; cmd = "sed -i.bak 's/w/x/' README.md" }
+    @{ n = "230 sed -n mit w";              erw = "DENY"; tool = "Bash"; cmd = "sed -n '1,5w $fremdS/x.md' README.md" }
+    @{ n = "231 sed liest Fremdes";         erw = "PASS"; tool = "Bash"; cmd = "sed 's/w/x/' $fremdS/a.txt" }
+    @{ n = "232 ln mit vollem Pfad";        erw = "DENY"; tool = "Bash"; cmd = "/bin/ln README.md $fremdS/x.md" }
+    @{ n = "233 Python-Variable ln liest";  erw = "PASS"; tool = "Bash"; cmd = "python - <<'EOF'`nln = open('$fremdS/x.csv').read()`nEOF" }
+    @{ n = "234 Commit-Text in fremdem Zitat"; erw = "DENY"; tool = "Bash"; cmd = "sh -c 'git commit -m `"' ; cp README.md $fremdS/x.md ; echo '`"'" }
+    @{ n = "235 dasselbe mit crontab";      erw = "DENY"; tool = "Bash"; cmd = "sh -c 'true; git commit -m `"' ; crontab plan.txt ; echo '`"'" }
+    @{ n = "236 Heredoc in fremdem Zitat";  erw = "DENY"; tool = "Bash"; cmd = "sh -c 'true; cat <<`"A`"`nx`n'`ncrontab plan.txt`nA" }
+    @{ n = "237 zwei Heredocs, Apostroph";  erw = "PASS"; tool = "Bash"; cmd = "cat > 90_Inbox/a.md <<'EOF'`ngeht's`nEOF`ncat > 90_Inbox/b.md <<'EOF'`ncrontab -e`nEOF" }
+    @{ n = "238 uniq schreibt";             erw = "DENY"; tool = "Bash"; cmd = "uniq 'README.md' '$fremdG/x.md'" }
+    @{ n = "239 uniq liest Fremdes";        erw = "PASS"; tool = "Bash"; cmd = "uniq -f 1 $fremdG/a.txt 2>/dev/null" }
+    @{ n = "240 less -o schreibt";          erw = "DENY"; tool = "Bash"; cmd = "less -o '$fremdG/x.md' README.md" }
+    @{ n = "241 Copy-Item in Klammern";     erw = "DENY"; tool = "PowerShell"; cmd = "New-Item a.md; Get-Content (Copy-Item README.md '$fremdS/x.md' -PassThru)" }
+)
+if (-not $IsMacOS) {
+    $neuFaelle += , @{ n = "199 GNU-sed -i '' und Datei"; erw = "DENY"; tool = "Bash"; cmd = "sed -n -i '' '$fremdG/a.txt'" }
+}
+if ($isWindowsHost) {
+    $neuFaelle += @(
+        @{ n = "166 robocopy ausserhalb";       erw = "DENY"; tool = "PowerShell"; cmd = "robocopy '$repo\90_Inbox' 'C:\Fremd' /MIR" }
+        @{ n = "167 robocopy ins Archiv";       erw = "PASS"; tool = "PowerShell"; cmd = "robocopy '$repo\90_Inbox' '$archiv' a.pdf" }
+        @{ n = "168 robocopy /L listet nur";    erw = "PASS"; tool = "PowerShell"; cmd = "robocopy '$repo' 'C:\Fremd' /MIR /L /NJH" }
+        @{ n = "169 xcopy ausserhalb";          erw = "DENY"; tool = "Bash"; cmd = "xcopy a.md C:\Fremd\" }
+        @{ n = "170 cmd /c copy";               erw = "DENY"; tool = "Bash"; cmd = "cmd /c copy a.md C:\Fremd\a.md" }
+        @{ n = "171 mklink ausserhalb";         erw = "DENY"; tool = "Bash"; cmd = "cmd /c mklink C:\Fremd\a.md a.md" }
+    )
+}
+$faelle = @(if ($isWindowsHost) { $windowsFaelle } else { $posixFaelle }) + $folgeFaelle + $freigabeFaelle + $profilFaelle + $neuFaelle
 
 function Ruf($skript, $fall, $exe, $cwd) {
     $ti = if ($fall.ContainsKey('ti')) { $fall.ti } elseif ($fall.tool -in @("Write","Edit")) { @{ file_path = $fall.file } } else { @{ command = $fall.cmd } }
     $json = @{ session_id = "test"; hook_event_name = "PreToolUse"; cwd = $cwd; tool_name = $fall.tool; tool_input = $ti } | ConvertTo-Json -Depth 5 -Compress
+    if ($fall.ContainsKey('roh')) { $json = $fall.roh }
     # Seit 5.0 als UTF-8-Bytes ueber ProcessStartInfo statt per Pipe: Ein Pipe kodiert je nach
     # Version anders, und die Faelle mit Umlaut im Pfad wuerden unter 5.1 am Treiber scheitern
     # statt am Hook. Dazu die Testlisten und LEO_GUARD_DEBUG, damit ein abgefangener
@@ -280,7 +439,7 @@ function Ruf($skript, $fall, $exe, $cwd) {
     $psi.StandardOutputEncoding = $utf8
     $psi.EnvironmentVariables['LEO_GUARD_FREIGABE_KONFIG'] = $freiKonfig
     $psi.EnvironmentVariables['LEO_GUARD_READ_KONFIG'] = $sperrKonfig
-    $psi.EnvironmentVariables['LEO_GUARD_DEBUG'] = '1'
+    $psi.EnvironmentVariables['LEO_GUARD_DEBUG'] = $(if ($fall.ContainsKey('roh')) { '' } else { '1' })
     $p = [System.Diagnostics.Process]::Start($psi)
     $bytes = $utf8.GetBytes($json)
     $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
@@ -295,6 +454,7 @@ function Ruf($skript, $fall, $exe, $cwd) {
         }
         return "DENY"
     }
+    if ($out -match '"permissionDecision"\s*:\s*"ask"') { return "ASK" }
     if ([string]::IsNullOrWhiteSpace($out)) { return "PASS" }
     return "FEHLER: " + ($out.Trim() -replace "`r?`n", " ")
 }

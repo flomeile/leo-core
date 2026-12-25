@@ -2,8 +2,8 @@
 # Zweck: PreToolUse-Hook fuer die Werkzeuge der Connectoren (MCP, seit 6.0, AGENTS.md Abschnitt 16). Sperrt
 # die Aufrufe, die etwas versenden, loeschen, teilen oder in einen Google-Dienst schreiben, also genau die
 # Wirkungen, die die Dateisperren nicht sehen: Mail senden, Termin loeschen oder zusagen, Datei teilen,
-# Datei in Drive anlegen oder aendern, Termin anlegen oder aendern (ein Termin mit Gaesten verschickt
-# Einladungen).
+# Datei in Drive anlegen oder aendern, in Google Docs, Sheets oder Slides schreiben, Termin anlegen oder
+# aendern (ein Termin mit Gaesten verschickt Einladungen).
 #
 # WARUM: Diese Wirkungen sind nicht rueckrollbar und gehen an Dritte. Die Berechtigungsabfrage des
 # Werkzeugs bremst sie nur, solange niemand auf "Erlauben" klickt; eine Rueckfrage zaehlt nicht als
@@ -29,8 +29,14 @@ $gesperrt = @(
     'mark_message_spam', 'mark_thread_spam',                          # Mail: Spam-Einstufung
     'create_event', 'update_event', 'delete_event', 'respond_to_event', # Kalender
     'share_file', 'trash_file', 'delete_file',                        # Drive: teilen, loeschen
-    'create_file', 'update_file', 'copy_file'                         # Drive: in Google schreiben
+    'create_file', 'update_file', 'copy_file',                        # Drive: in Google schreiben
+    'update_doc',                                                     # Docs: in Google schreiben
+    'update_spreadsheet', 'update_values', 'update_formulas', 'insert_dimension', # Sheets: in Google schreiben
+    'update_presentation'                                             # Slides: in Google schreiben
 )
+# Die Namen fuer Docs, Sheets und Slides stammen aus dem Connector-Verzeichnis von Claude. Vorher liess die Sperre
+# sie durch, obwohl der Kopf jedes Schreiben in einen Google-Dienst nennt. Kommt dort ein schreibendes Werkzeug dazu,
+# gehoert es hierher; das Wort update allein sperrte auch Dienste, die nichts nach aussen tragen.
 
 # Seit der Zweitpruefung von 6.0 zaehlt nicht nur die genaue Endung: Connectoren nennen dasselbe Werkzeug
 # verschieden (slack_send_message, gmail_send_email, sendMessage). Gesperrt ist deshalb jede Endung, die eines
@@ -79,6 +85,9 @@ try {
     $befehl = 'powershell -NoProfile -ExecutionPolicy Bypass -File "<Repo>\00_INDEX\scripts\freigeben.ps1" -Werkzeug ' + $suffix
     Write-Deny ("Wirkung nach aussen gesperrt: '" + $suffix + "' versendet, loescht, teilt oder schreibt in einem externen System, und das ist nicht rueckrollbar (AGENTS.md Abschnitt 16). Schreiben in Google und vergleichbare Dienste laeuft nur ueber ein Werkzeug mit Freigabefenster; nennt eine eingehaengte Firmenschicht eines (README.md, schutzliste.txt), nimm es. Sonst sag [NAME] in zwei Saetzen, was du tun wolltest. Will er dieses Werkzeug dauerhaft erlauben, fuehrt nur er selbst in seinem eigenen Fenster aus (Repo-Pfad einsetzen): " + $befehl + " . Du schreibst die Freigabeliste nie und suchst keinen anderen Weg.")
 } catch {
+    # Laesst sich die Eingabe nicht zerlegen (etwa zwei Schluessel, die sich nur in der Gross- und Kleinschreibung
+    # unterscheiden), steht der Werkzeugname trotzdem im Rohtext.
+    if (-not $tool -and [string]$raw -match '"tool_name"\s*:\s*"(mcp__[^"]+)"') { $tool = $matches[1]; $suffix = ($tool -split '__')[-1] }
     if ($suffix -and (Test-Gesperrt $suffix ([string](($tool -split '__')[1])))) { Write-Deny ("Die Connector-Sperre konnte den Aufruf nicht pruefen (" + $_.Exception.Message + ") und sperrt deshalb '" + $suffix + "'.") }
     exit 0
 }

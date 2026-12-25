@@ -1,6 +1,7 @@
 # eingehaengte-repos-aktuell-tests.ps1
 # Regressionsreihe fuer eingehaengte-repos-aktuell.ps1 mit echten Git-Repos in TEMP: aktuell, Rueckstand sauber auf main
-# (nachziehen), Rueckstand mit lokalen Aenderungen (sperren), Rueckstand auf einem Zweig (melden), auseinandergelaufen
+# (nachziehen), Rueckstand mit lokalen Aenderungen (sperren), Rueckstand auf einem Zweig (melden), Nachziehen gescheitert
+# und main fehlt (sperren, seit 6.7), auseinandergelaufen
 # (sperren), ohne Remote (sperren), Original nicht erreichbar (sperren), Hook-Ausgabe, 24-Stunden-Takt und Zeitstempel.
 # Aufruf: pwsh -NoProfile -File eingehaengte-repos-aktuell-tests.ps1 [-Exe powershell]   Exit 0 = alle gruen.
 # -Exe bestimmt, unter welchem Interpreter das gepruefte Skript laeuft; die Hooks in .claude\settings.json rufen
@@ -51,6 +52,12 @@ try {
 
     $r = Neu 'zweig'; G -C $r.kopie switch -q -c arbeit; Vor $r
     $e = Lauf $r.repo; Check 'Zweig: main nachgezogen, Zweig gemeldet' ($e.text -match 'ZWEIG' -and [int](git -C $r.kopie rev-list --count 'main..origin/main') -eq 0) $e.text
+
+    $r = Neu 'worktree'; G -C $r.kopie switch -q -c arbeit; G -C $r.kopie worktree add -q (Join-Path $w 'wt-main') main; Vor $r
+    $e = Lauf $r.repo; Check 'Zweig: Nachziehen gescheitert, gesperrt' ($e.code -eq 1 -and $e.text -match 'GESPERRT.*nicht nachziehen') $e.text
+
+    $r = Neu 'ohnemain'; G -C $r.kopie switch -q -c arbeit; G -C $r.kopie branch --quiet --delete --force main
+    $e = Lauf $r.repo; Check 'ohne Zweig main: gesperrt statt aktuell' ($e.code -eq 1 -and $e.text -match 'nicht lesbar') $e.text
 
     $r = Neu 'auseinander'; Vor $r; Add-Content -LiteralPath (Join-Path $r.kopie 'b.md') 'x'; G -C $r.kopie add b.md; G -C $r.kopie commit -q -m lokal
     $e = Lauf $r.repo; Check 'auseinandergelaufen: gesperrt' ($e.code -eq 1 -and $e.text -match 'auseinandergelaufen') $e.text

@@ -253,6 +253,69 @@ Pruef "40 Entfernen" ((Test-Path -LiteralPath $ort.dropin) -or (Test-Path -Liter
 $r = Starte $haerten "-Ziel `"$sys`" -Pruefen"
 Pruef "41 Danach Stand fehlt" ($r.out -match 'Stand:\s+fehlt') "True"
 
+# --- Rueckweg -Zurueck (seit 6.7) ------------------------------------------------------------------
+# Ein eigenes Kind im Testordner, weil die Reihe dafuer Sperren, Einstellungen und Listen aendert. Verglichen wird
+# bytegenau: Sperren samt verwalteten Einstellungen getrennt von den drei Freigabelisten.
+# Kurzer eigener Ordner: Der Pfad des Kinds steckt im Namen der Schutzkopie, und PowerShell 5.1 endet bei 260 Zeichen
+# (im echten Systemordner sind es rund 120).
+$zb = Join-Path $tempPath ('hz ' + [System.Guid]::NewGuid().ToString('N').Substring(0, 8)); $zk = Join-Path $zb 'K'; $zs = Join-Path $zb 'S'
+foreach ($rel in ($haertungsDateien + @('00_INDEX/scripts/sperre-haerten.ps1', '.claude/settings.json'))) {
+    $z = Join-Path $zk $rel; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $z) | Out-Null; Copy-Item -LiteralPath (Join-Path $repo $rel) -Destination $z
+}
+$zListe = Join-Path $zk '00_INDEX/freigegebene-pfade.txt'; [System.IO.File]::WriteAllText($zListe, "lesen: C:\Beispiel-A`n", $utf8)
+$zo = Get-HaertungsOrt (Normalize-AbsolutePath $zk) $zs
+$zh = Join-Path $zk '00_INDEX/scripts/sperre-haerten.ps1'; $zg = Join-Path $zk '00_INDEX/scripts/guard-git.ps1'; $zset = Join-Path $zk '.claude/settings.json'
+$zst = $zo.kopie + '-staende'; $zkl = Join-Path $zo.kopie '00_INDEX/freigegebene-pfade.txt'
+function ZLauf([string]$a = '') { return (Starte $zh "-Ziel `"$zs`" $a") }
+function ZAbdruck { (@($haertungsDateien | ForEach-Object { $_ + '=' + (Get-DateiPruefsumme (Join-Path $zo.kopie $_)) }) + (Get-DateiPruefsumme $zo.dropin)) -join '|' }
+function ZAnzahl { if (Test-Path -LiteralPath $zst) { @(Get-ChildItem -LiteralPath $zst -Directory).Count } else { 0 } }
+$r = ZLauf; $z0 = ZAbdruck
+Pruef "43 Erstes Haerten: kein Stand abgelegt" ([string]($r.code -eq 0 -and (ZAnzahl) -eq 0)) "True"
+$r = ZLauf '-Zurueck'
+Pruef "43b Zurueck ohne Stand: Meldung, nichts geaendert" ([string]($r.code -eq 1 -and $r.out -match 'Kein frueherer Stand' -and (ZAbdruck) -ceq $z0)) "True"
+$r = ZLauf
+Pruef "43c Haerten ohne Aenderung legt nichts ab" ([string]($r.code -eq 0 -and (ZAnzahl) -eq 0)) "True"
+[System.IO.File]::AppendAllText($zg, "`n# Stand 1"); $r = ZLauf; $z1 = ZAbdruck
+Pruef "43d Haerten mit Aenderung legt den alten Stand ab" ([string]($r.code -eq 0 -and (ZAnzahl) -eq 1 -and $z1 -cne $z0 -and $r.out -match '-Zurueck')) "True"
+$zsetVor = [System.IO.File]::ReadAllText($zset)
+$zj = $zsetVor | ConvertFrom-Json
+foreach ($g in @($zj.hooks.SessionStart)) { foreach ($h in @($g.hooks)) { if ([string]$h.command -match 'version-check') { $h | Add-Member -NotePropertyName timeout -NotePropertyValue 77 -Force } } }
+[System.IO.File]::WriteAllText($zset, ($zj | ConvertTo-Json -Depth 30), $utf8); $r = ZLauf
+Pruef "43e Nur ein Hook-Eintrag geaendert: auch ein Stand" ([string]((ZAnzahl) -eq 2 -and (ZAbdruck) -cne $z1)) "True"
+[System.IO.File]::WriteAllText($zListe, "lesen: C:\Beispiel-B`n", $utf8); $r = ZLauf '-NurListen'
+Pruef "43f Freigabelisten uebernehmen legt keinen Stand ab" ([string]($r.code -eq 0 -and (ZAnzahl) -eq 2)) "True"
+$r = ZLauf '-Zurueck'
+Pruef "43g Zurueck: genau der Stand davor" ([string]($r.code -eq 0 -and (ZAbdruck) -ceq $z1 -and (ZAnzahl) -eq 1)) "True"
+Pruef "43h Zurueck: heutige Freigabeliste bleibt" ([System.IO.File]::ReadAllText($zkl).Trim()) "lesen: C:\Beispiel-B"
+$r = ZLauf '-Zurueck'
+Pruef "43i Zurueck nochmals: genau der Ausgangsstand" ([string]($r.code -eq 0 -and (ZAbdruck) -ceq $z0 -and (ZAnzahl) -eq 0)) "True"
+Pruef "43j Auch jetzt: heutige Freigabeliste bleibt" ([System.IO.File]::ReadAllText($zkl).Trim()) "lesen: C:\Beispiel-B"
+$r = ZLauf '-Pruefen'
+Pruef "43k Pruefen meldet danach die Abweichung" ([string]($r.out -match 'veraltet' -and $r.out -match 'guard-git')) "True"
+$r = ZLauf '-Zurueck -Entfernen'
+Pruef "43l Zurueck mit Entfernen: abgelehnt" ([string]($r.code -eq 1 -and (ZAbdruck) -ceq $z0)) "True"
+# Unlesbare Projekteinstellungen: Abbruch, bevor etwas geschrieben ist (vorher war die Schutzkopie dann schon neu).
+[System.IO.File]::WriteAllText($zset, '{ "hooks": {', $utf8); $r = ZLauf
+Pruef "43m Kaputte settings.json: Abbruch, nichts geaendert" ([string]($r.code -eq 1 -and (ZAbdruck) -ceq $z0 -and (ZAnzahl) -eq 0)) "True"
+# Fehlt der Eintrag einer Sperre, ergaenzt ihn die Haertung (seit 6.0); er fehlt auch im neuen Stand nicht.
+$zj = $zsetVor | ConvertFrom-Json
+$zj.hooks.PreToolUse = @($zj.hooks.PreToolUse | Where-Object { [string]$_.hooks[0].command -notmatch 'guard-mail' })
+[System.IO.File]::WriteAllText($zset, ($zj | ConvertTo-Json -Depth 30), $utf8); $r = ZLauf
+Pruef "43n Fehlender Eintrag einer Sperre wird ergaenzt" ([string]($r.code -eq 0 -and [System.IO.File]::ReadAllText($zo.dropin) -match '-Skript guard-mail')) "True"
+[System.IO.File]::WriteAllText($zset, $zsetVor, $utf8)
+foreach ($n in 1..7) { $zp = Join-Path $zst "2020-01-0${n}_00-00-00-000"; New-Item -ItemType Directory -Force -Path $zp | Out-Null; Copy-Item -LiteralPath $zo.kopie -Destination (Join-Path $zp 'kopie') -Recurse; Copy-Item -LiteralPath $zo.dropin -Destination (Join-Path $zp 'einstellungen.json') }
+[System.IO.File]::AppendAllText($zg, "`n# Stand 2"); $r = ZLauf
+Pruef "43o Nur die fuenf juengsten Staende bleiben" ([string]((ZAnzahl) -eq 5 -and -not (Test-Path -LiteralPath (Join-Path $zst '2020-01-01_00-00-00-000')) -and (Test-Path -LiteralPath (Join-Path $zst '2020-01-07_00-00-00-000')))) "True"
+# Ein unvollstaendiger Stand (Sperre fehlt) gilt nicht: Er sperrte danach jeden Werkzeugaufruf.
+$zalle = @(Get-ChildItem -LiteralPath $zst -Directory | Sort-Object Name -Descending); $zneu = $zalle[0]
+Remove-Item -LiteralPath (Join-Path $zneu.FullName 'kopie/00_INDEX/scripts/guard-read.ps1') -Force
+$r = ZLauf '-Zurueck'
+Pruef "43p Unvollstaendiger Stand wird uebergangen" ([string]($r.code -eq 0 -and $r.out -match [regex]::Escape($zalle[1].Name) -and (Test-Path -LiteralPath (Join-Path $zo.kopie '00_INDEX/scripts/guard-read.ps1')))) "True"
+$zein = @{ tool_name = 'Bash'; tool_input = @{ command = 'git add -A' }; cwd = $zk } | ConvertTo-Json -Compress
+$r = Starte (Join-Path $zo.kopie '00_INDEX/scripts/leo-hook.ps1') "-Repo `"$zk`" -Skript guard-git" $zein @{ CLAUDE_PROJECT_DIR = $zk }
+Pruef "43q Sperren arbeiten nach dem Rueckweg" (Urteil $r) "DENY"
+Remove-Item -LiteralPath $zb -Recurse -Force -ErrorAction SilentlyContinue
+
 # --- Ohne Adminrechte: Sperren aus dem Versionsstand im Benutzerprofil (seit 6.0) ------------------
 # Ein Mini-Kind mit den Kern-Skripten aus dem Arbeitsstand, committet und mit Tag v6.0; die Quelle ist das
 # Kind selbst (gleicher Tag, gleicher Commit). Das Profil ist ein Testordner, nie das echte.
@@ -514,7 +577,9 @@ $eigen = 'echo M' + [char]0xFC + 'ller'
 $j0.hooks.PreToolUse = @(@($j0.hooks.PreToolUse) + [pscustomobject]@{ matcher = 'Bash'; hooks = @([pscustomobject]@{ type = 'command'; command = $eigen }) })
 [System.IO.File]::WriteAllText($notPfad, ($j0 | ConvertTo-Json -Depth 30), $utf8)
 $notBefehl = '$p = "' + $notPfad + '"; $j = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($e in ''PreToolUse'',''PostToolUse'',''SessionStart'') { if ($j.hooks.$e) { $j.hooks.$e = @($j.hooks.$e | Where-Object { -not ($_.hooks.command -match ''leo-sperren|-Reparatur -Stand'') }) } }; [IO.File]::WriteAllText($p, ($j | ConvertTo-Json -Depth 30), (New-Object System.Text.UTF8Encoding($false)))'
-$ErrorActionPreference = 'Continue'; & $psExe -NoProfile -Command $notBefehl 2>&1 | Out-Null; $ErrorActionPreference = 'Stop'
+# Als Datei statt mit -Command: Startet die Reihe selbst in 5.1, gingen die Anfuehrungszeichen verloren (seit 6.7).
+$notSkript = Join-Path $tmp 'notausgang.ps1'; [System.IO.File]::WriteAllText($notSkript, $notBefehl, $utf8)
+$ErrorActionPreference = 'Continue'; & $psExe -NoProfile -ExecutionPolicy Bypass -File $notSkript 2>&1 | Out-Null; $ErrorActionPreference = 'Stop'
 $j1 = [System.IO.File]::ReadAllText($notPfad, $utf8) | ConvertFrom-Json
 $roh = [System.IO.File]::ReadAllBytes($notPfad)
 Pruef "77 Notausgang: nur eigener Hook bleibt, Umlaut heil" ([string]((@($j1.hooks.PreToolUse).Count -eq 1) -and ([string]@($j1.hooks.PreToolUse)[0].hooks[0].command -eq $eigen) -and (@($j1.hooks.SessionStart | Where-Object { $_ }).Count -eq 0) -and (@($j1.hooks.PostToolUse | Where-Object { $_ }).Count -eq 0) -and $roh[0] -ne 0xEF)) "True"

@@ -65,8 +65,12 @@ try {
         git -C $o fetch -q $quelle main 2>$null
         if ($LASTEXITCODE -ne 0) { $zeilen.Add("GESPERRT ${rel}: das Original ($quelle) ist nicht erreichbar (Netz?). Nicht benutzen, bis die Pruefung gelingt."); $gesperrt = $true; continue }
         $zweig = [string](git -C $o branch --show-current 2>$null)
-        $hinterMain = [int](git -C $o rev-list --count "main..$quelle/main" 2>$null)
-        $vorMain = [int](git -C $o rev-list --count "$quelle/main..main" 2>$null)
+        # Eine leere Antwort ist nicht 0 (seit 6.7): Fehlt der Zweig main oder ist das Repo beschaedigt, galt es sonst als aktuell.
+        $hinterText = [string](git -C $o rev-list --count "main..$quelle/main" 2>$null)
+        $vorText = [string](git -C $o rev-list --count "$quelle/main..main" 2>$null)
+        if ($hinterText -notmatch '^\d+$' -or $vorText -notmatch '^\d+$') { $zeilen.Add("GESPERRT ${rel}: der Stand von main ist nicht lesbar (fehlt der Zweig main?). Nicht benutzen; zuerst klaeren."); $gesperrt = $true; continue }
+        $hinterMain = [int]$hinterText
+        $vorMain = [int]$vorText
         $sauber = -not [string](git -C $o status --porcelain 2>$null)
         if ($hinterMain -gt 0) {
             if ($vorMain -gt 0) { $zeilen.Add("GESPERRT ${rel}: main ist $hinterMain hinter und $vorMain vor dem Original (auseinandergelaufen). Nicht benutzen; den Besitzer fragen."); $gesperrt = $true; continue }
@@ -77,6 +81,7 @@ try {
                 $zeilen.Add("NACHGEZOGEN ${rel}: $hinterMain neue Aenderung(en) aus dem Original uebernommen. Geaenderte Regeln und Anleitungen vor der naechsten Arbeit darin neu lesen.")
             } else {
                 git -C $o fetch -q $quelle "main:main" 2>$null
+                if ($LASTEXITCODE -ne 0) { $zeilen.Add("GESPERRT ${rel}: main liess sich nicht nachziehen (vielleicht in einem anderen Arbeitsordner offen), $hinterMain neue Aenderung(en) fehlen. Nicht benutzen; zuerst klaeren."); $gesperrt = $true; continue }
                 $zeilen.Add("ZWEIG ${rel}: main aus dem Original nachgezogen ($hinterMain); gearbeitet wird auf Zweig '$zweig', der dahinter liegt. Fuer neue Arbeit zuerst auf main wechseln.")
             }
         } elseif ($zweig -ne 'main' -and [int](git -C $o rev-list --count "HEAD..$quelle/main" 2>$null) -gt 0) {

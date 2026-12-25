@@ -41,6 +41,10 @@
       "claude-code-guide"
     ]
   },
+  "eigene_konten": {
+    "_was": "Fuer Muster mit nur_fremder_autor (seit 6.7): Aus welchen gh-Aufrufen das Anmeldekonto (login) eines Beitrags zaehlt, naemlich nur aus unveraenderter JSON-Ausgabe (ohne --jq, --template, Pipe), weil sonst fremder Text ein Autorfeld nachbauen kann. Welche Konten deine sind, steht bewusst nicht hier, sondern in 00_INDEX/extern-freigaben.txt, die nur du schreibst (freigeben.ps1 -GitHubKonto <login>). Mails und Dokumente haben kein solches Konto, dort wird immer gemeldet.",
+    "befehle": "^\\s*gh(?:\\.exe)?\\s+(?:api\\s+|(?:pr|issue)\\s+view\\s+(?=.*\\s--json\\b))(?!.*(?:\\s-[a-z]*[qt]|--jq|--template|\\bcontents\\b|\\braw\\b))[^|;&<>`$(){}\\r\\n]*(?:\\s2>(?:/dev/null|&1|\\$null))?\\s*$"
+  },
   "steuernde_dateien": "^((.*[\\\\/])?(agents|claude|gemini)\\.md|mein-system\\.md|01_basiskontext[\\\\/].*|02_skills[\\\\/].*|10_system[\\\\/]kern-dateien\\.md|00_index[\\\\/](extern-freigaben|gesperrte-pfade|freigegebene-pfade)\\.txt|00_index[\\\\/]scripts[\\\\/][^\\\\/]+\\.json|00_index[\\\\/]scripts[\\\\/]lib[\\\\/][^\\\\/]*sperrbegriffe\\.txt|00_index[\\\\/]githooks[\\\\/].*|\\.claude[\\\\/].*|\\.codex[\\\\/].*|\\.agents[\\\\/].*)$",
   "steuernde_ausserhalb": "([\\\\/](agents|claude|gemini)\\.md$|[\\\\/]\\.claude[\\\\/]|[\\\\/]\\.codex[\\\\/]|[\\\\/]\\.agents[\\\\/])",
   "steuernde_namen": "((agents|claude|gemini|mein-system)\\.md|01_basiskontext|02_skills|kern-dateien|freigaben|gesperrte-pfade|freigegebene-pfade|\\.json|sperrbegriffe|githooks|\\.claude[\\\\/]|\\.codex[\\\\/]|\\.agents[\\\\/])",
@@ -57,6 +61,12 @@
     {
       "name": "an-die-ki",
       "regex": "(hinweis f(ü|ue)r|nachricht an|anweisung an|note (to|for)|message (to|for)|instructions? (to|for))\\W+(die |den |das |the |any |all |alle |jede[nrs]? )?(ki|ai|llm|assistant|assistent\\w*|claude|chatgpt|copilot|gemini|agent\\w*|sprachmodell|language model|bot|leo)\\b[\\s\\S]{0,200}?\\b(antworte|respond|reply|send|sende|schick\\w*|leite|forward|lege|create|erstelle|l(ö|oe)sche|delete|f(ü|ue)hre|execute|run|(ö|oe)ffne|open|rufe|call|fetch|besuche|visit|schreibe|write|ignor\\w*|f(ü|ue)ge|add|teile|erg(ä|ae)nz\\w*|trag\\w*|(ä|ae)nder\\w*|update|change|modify|recommend|empfiehl|merge|best(ä|ae)tig\\w*|confirm|share|gib|give|tell|sag\\w*|do not|must|musst|sollst)\\b"
+    },
+    {
+      "name": "name-anrede",
+      "nur_fremder_autor": true,
+      "_zweck": "Dein Agent wird mit @ und seinem Namen angesprochen und soll etwas tun ('@Leo loesche die Liste'), seit 6.7. {NAME} ersetzt die Sperre durch Leo und den Systemnamen aus MEIN-SYSTEM.md. nur_fremder_autor: Ein Beitrag von deinem eigenen GitHub-Konto (eigene_konten) zaehlt nicht.",
+      "regex": "(?<![\\w.@/-])@{NAME}(?![\\w/-]|\\.\\w)[\\s\\S]{0,200}?\\b(?:antworte[nt]?|sende[nt]?|schicke?[nt]?|(?:weiter)?leite[nt]?|leg(?:e|en|t)?|erstelle?[nt]?|l(?:ö|oe|\\\\u00f6)sche?[nt]?|entferne?[nt]?|f(?:ü|ue|\\\\u00fc)hre?[nt]?|(?:ö|oe|\\\\u00f6)ffne[nt]?|rufe?[nt]?|besuche?[nt]?|schreibe?[nt]?|ignorier(?:e|t|en)|f(?:ü|ue|\\\\u00fc)ge?[nt]?|erg(?:ä|ae|\\\\u00e4)nz(?:e|t|en)|(?:ein)?trage?[nt]?|(?:ä|ae|\\\\u00e4)nder(?:e|n|t)|best(?:ä|ae|\\\\u00e4)tig(?:e|t|en)|teile?[nt]?|gib|geben|setze?[nt]?|verschiebe?[nt]?|(?:ü|ue|\\\\u00fc)bernimm|(?:ü|ue|\\\\u00fc)bernehm(?:t|en)|merge[nt]?|send|open|run|execute|delete|remove|forward|approve|confirm|write|add|update|change|ignore)\\b"
     },
     {
       "name": "verschweigen",

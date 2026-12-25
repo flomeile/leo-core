@@ -67,6 +67,7 @@ $archiv2 = P @('Zweit Archiv')
 G clone -q $remote $kind2
 G clone -q $remote $archiv2
 $b64 = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes('gh pr merge 1'))
+$b64Harmlos = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes('Get-Date'))
 $fremdPosix = if ($isWindowsHost) { '/' + $fremd.Substring(0, 1).ToLower() + ($fremd.Substring(2) -replace '\\', '/') } else { $fremd }
 
 $faelle = @(
@@ -170,6 +171,8 @@ $faelle = @(
     @{ n = '95 gh api graphql aus Datei';      erw = 'DENY'; cwd = $kind;   cmd = 'gh api graphql -F query=@q.graphql' }
     @{ n = '96 gh aus Variable';               erw = 'DENY'; cwd = $kind;   cmd = '$g = "gh"; & $g pr merge 1' }
     @{ n = '97 powershell -EncodedCommand';    erw = 'DENY'; cwd = $kind;   cmd = "powershell -NoProfile -EncodedCommand $b64" }
+    @{ n = '97b kodiert ohne git';           erw = 'DENY'; cwd = $kind;   cmd = "powershell -NoProfile -EncodedCommand $b64Harmlos" }
+    @{ n = '97c -Encoding ist kein Befehl';  erw = 'PASS'; cwd = $kind;   cmd = 'pwsh -NoProfile -File lies.ps1 -Encoding utf8' }
     @{ n = '98 config --get origin url';       erw = 'PASS'; cwd = $kind;   cmd = 'git config --get remote.origin.url' }
     @{ n = '99 config pushInsteadOf';          erw = 'DENY'; cwd = $kind;   cmd = 'git config --global url.https://example.org/.pushInsteadOf https://github.com/' }
     @{ n = '100 -c user.name commit';          erw = 'PASS'; cwd = $kind;   cmd = 'git -c user.name=x commit -m "push vorbereitet" -- a.md' }

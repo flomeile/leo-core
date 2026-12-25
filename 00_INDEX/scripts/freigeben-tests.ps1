@@ -222,6 +222,21 @@ Pruef "62 Commit: danach nichts offen"           ([string](& git -C $cr status -
 Pruef "63 Commit: kein Repo meldet Fehler"       (Invoke-ListenCommit (Join-Path $cr 'kein-repo') 'x.txt') 'fehler'
 Remove-Item -LiteralPath $cr -Recurse -Force -ErrorAction SilentlyContinue
 
+# Seit 6.7: Das eigene GitHub-Konto (-GitHubKonto) traegt nur der Besitzer ein. Aus einer umgeleiteten Eingabe geht es nicht.
+$liste3 = Join-Path $tempPath ("freigeben-tests-extern-$id.txt")
+[System.IO.File]::WriteAllText($liste3, "# Kopf`r`n", $utf8)
+$psi.EnvironmentVariables['LEO_GUARD_EXTERN_KONFIG'] = $liste3
+$psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'freigeben.ps1')`" -GitHubKonto anna-kocht"
+$p = [System.Diagnostics.Process]::Start($psi)
+$p.StandardInput.WriteLine('j')
+$p.StandardInput.Close()
+$ausgabe = $p.StandardOutput.ReadToEnd() + $p.StandardError.ReadToEnd()
+$p.WaitForExit()
+Pruef "64 -GitHubKonto umgeleitet"               $p.ExitCode "2"
+Pruef "65 Liste dabei unveraendert"              ([System.IO.File]::ReadAllText($liste3) -eq "# Kopf`r`n") "True"
+Pruef "66 Meldung nennt das eigene Fenster"      ($ausgabe -match 'eigenen PowerShell-Fenster') "True"
+Remove-Item -LiteralPath $liste3 -ErrorAction SilentlyContinue
+
 Remove-Item -LiteralPath $liste, $sperre -ErrorAction SilentlyContinue
 ""
 if ($fehler -eq 0) { "ALLE $anzahl FAELLE BESTANDEN"; exit 0 }

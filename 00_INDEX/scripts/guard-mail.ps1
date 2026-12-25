@@ -16,8 +16,8 @@
 # ohne Modell (Liste ROUTINEN im Konfigurationsblock), und auch sie sendet ueber das Skript.
 #
 # WIE guard-workspace.ps1 UND guard-git.ps1: Durchlass = stilles Exit 0, JSON nur beim
-# Blockieren, jeder eigene Fehler endet im Durchlassen (der normale Berechtigungsweg
-# bleibt). ASCII-only mit BOM, laeuft unter Windows PowerShell 5.1 und PowerShell 7.
+# Blockieren. Ein eigener Fehler sperrt seit 6.7, wenn der Aufruf nach Mailversand oder Eingabe-Automation
+# aussieht, und laesst sonst durch; vorher lief jeder Aufruf durch, an dem die Pruefung scheiterte. ASCII-only mit BOM, laeuft unter Windows PowerShell 5.1 und PowerShell 7.
 # Bewusst ein eigener Hook und nicht Teil von guard-workspace.ps1: Ein Fehler in einem
 # neuen Hook darf den bewaehrten nicht mitreissen (AGENTS.md, Abschnitt 18).
 #
@@ -111,5 +111,8 @@ if ($cmd -match 'python[^\r\n|;&]*[\\/\s"'']gmail-senden\.py') {
 Write-Decision "defer" ""
 
 } catch {
+    if ([string]$raw -match '(?i)gmail|smtp|sendmail|send-m|msmtp|blat\b|swaks|yagmail|mailx?\b|MailKit|MimeKit|Net\.Mail|outlook|pyautogui|SendKeys|pynput|keyboard|messages/send') {
+        Write-Decision "deny" ("Die Mailsperre konnte den Aufruf nicht pruefen (" + $_.Exception.Message + ") und sperrt, weil er nach Mailversand aussieht. Einmal wiederholen; bleibt der Fehler, sag es dem Besitzer.")
+    }
     Write-Decision "defer" ""
 }

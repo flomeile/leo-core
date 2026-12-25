@@ -1,0 +1,35 @@
+#!/bin/sh
+# Regressionsreihe fuer 00_INDEX/githooks/pre-commit (seit 6.7), in einem Wegwerf-Repo im Temp-Ordner. Exit 0 = alles gruen.
+# Pflicht vor und nach jeder Aenderung am Hook.
+# Aufruf: sh 00_INDEX/scripts/pre-commit-tests.sh
+# Die Testschluessel sind erfunden und werden hier aus Stuecken gebaut, damit diese Datei selbst nie anschlaegt.
+hook=$(cd "$(dirname "$0")/../githooks" && pwd)
+t=$(mktemp -d) || exit 1
+cd "$t" || exit 1
+git init -q . && git config user.name Test && git config user.email test@example.com && git config core.autocrlf false && git config core.hooksPath "$hook"
+gut=0; schlecht=0
+z20=abcdefghij0123456789; z35=${z20}ABCDEFGHIJ01234; z33=${z20}ABCDEFGHIJ012; z40=${z20}${z20}
+echo start > start.txt; git add start.txt; git commit -qm start >/dev/null 2>&1
+pruefe() { # name, erwartet (ja = Commit geht durch), danach steht der Index bereit
+    if git commit -qm test >/dev/null 2>&1; then ist=ja; else ist=nein; fi
+    if [ "$ist" = "$2" ]; then gut=$((gut+1)); else schlecht=$((schlecht+1)); echo "FAIL [$1] erwartet $2, ist $ist"; fi
+    git reset -q --hard HEAD >/dev/null 2>&1
+}
+neu() { printf '%s\n' "$2" > "$1"; git add "$1"; }
+neu a.txt "harmloser Text"; pruefe "harmlos" ja
+neu a.json "\"client_secret\": \"GOCSPX""-$z20\""; pruefe "Google Client-Geheimnis" nein
+neu a.ps1 "key=AIz""a$z35"; pruefe "Google API-Schluessel" nein
+neu a.json "\"refresh_token\": \"1/""/0$z35\""; pruefe "Google Refresh-Token" nein
+neu a.txt "123456789"":AA$z33"; pruefe "Telegram-Bot-Token" nein
+neu a.txt "sk-""ant-$z40"; pruefe "Anthropic-Schluessel" nein
+neu a.txt "ghp""_$z20""ABCDEFGHIJ012345"; pruefe "GitHub-Token" nein
+neu a.md "Das Muster GOCSPX- steht nur in der Doku, 1//0 auch, Uhrzeit 12345678:AA"; pruefe "Doku ueber Muster" ja
+i=0; while [ $i -lt 30 ]; do echo "Zeile $i"; i=$((i+1)); done > alt.txt; git add alt.txt; git commit -qm alt >/dev/null 2>&1
+git mv alt.txt neu.txt; echo "123456789"":AA$z33" >> neu.txt; git add neu.txt; pruefe "Schluessel in umbenannter Datei" nein
+printf '# T\n' > k.md; i=0; while [ $i -lt 30 ]; do echo "Zeile $i"; i=$((i+1)); done >> k.md; git add k.md; git commit -qm k >/dev/null 2>&1
+git mv k.md k2.md; printf '%s\n' "<<<<<<""< HEAD" >> k2.md; git add k2.md; pruefe "Konfliktmarker in umbenannter Datei" nein
+# Bytes, die kein UTF-8 sind (Latin-1), vor dem Schluessel: Unter macOS brach die Pruefung dort ab.
+{ printf 'M\374ller\n'; printf '%s\n' "123456789"":AA$z33"; } > l.txt; git add l.txt; pruefe "Schluessel hinter Latin-1" nein
+cd / && rm -rf "$t"
+echo "pre-commit: $gut bestanden, $schlecht durchgefallen"
+[ $schlecht -eq 0 ]
