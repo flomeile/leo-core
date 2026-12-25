@@ -70,7 +70,7 @@ $rxFremdName = [regex]'(?i)(?<![\w@./\\-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+
 # Veroeffentlichen ueber gh und Kopieren auf fremde Rechner (seit 6.7).
 $rxKopie = [regex]'(?im)(?:^|[;&|({])\s*(?:scp|sftp|rsync)(?:\.exe)?\s[^|;&\r\n]*?(?:[\w.-]+@)?([\w-]+(?:\.[\w-]+)+):'
 $rxGist = [regex]'(?im)(?:^|[;&|({])\s*gh(?:\.exe)?\s+gist\s+(?:create|edit)\b'
-$rxGhSchreib = [regex]'(?im)(?:^|[;&|({])\s*gh(?:\.exe)?\s+((?:issue|pr|release)\s+(?:comment|create|edit|close|reopen|review|upload)|repo\s+(?:create|fork)|api)\b([^\r\n]*)'
+$rxGhSchreib = [regex]'(?im)(?:^|[;&|({])\s*(?:\w+=\S*\s+)*gh(?:\.exe)?\s+((?:issue|pr|release)\s+(?:comment|create|edit|close|reopen|review|upload)|repo\s+(?:create|fork|edit)|api)\b([^\r\n]*)'
 $rxLokal = [regex]'(?i)^https?://(localhost|127\.0\.0\.1|\[::1\]|[^/:]*\.localhost)([:/?#]|$)'
 $rxSchreibShell = [regex]'(?i)(>>?|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\btee\b|\bsed\s+-i|\bCopy-Item\b|\bMove-Item\b|\bNew-Item\b|\bRemove-Item\b|\bcp\s|\bmv\s|\brm\s|\btouch\s|WriteAllText|WriteAllLines|AppendAllText)'
 $rxWort = [regex]'[\p{L}\p{N}]+'
@@ -306,6 +306,30 @@ function Test-EigenesKonto([string]$ort) {
     $ErrorActionPreference = $alt
     if ($adresse -notmatch '(?i)github\.com[:/]+([\w.-]+)/') { return $false }
     return $ort.StartsWith($matches[1] + '/', [StringComparison]::OrdinalIgnoreCase)
+}
+
+# Das Repo, in das ein gh-Aufruf ohne -R schreibt: GH_REPO, sonst das Repo des Ordners, in den davor gewechselt wird, sonst
+# das des Arbeitsverzeichnisses. gh nimmt den mit "gh repo set-default" gesetzten Remote, sonst upstream vor origin.
+function Get-GhOrt([string]$davor, [string]$cwd) {
+    if ($davor -match '(?i)\bGH_REPO\s*=\s*["'']?(?:https://github\.com/)?([\w.-]+/[\w.-]+)') { return $matches[1] }
+    $dir = $cwd
+    foreach ($m in [regex]::Matches($davor, '(?im)(?:^|[;&|({])\s*(?:cd|sl|Set-Location|Push-Location|pushd)\s+(?:-(?:Literal)?Path\s+)?("[^"]+"|''[^'']+''|[^\s;&|]+)')) {
+        $d = $m.Groups[1].Value.Trim('"', '''')
+        if ($istWin -and $d -match '^/([a-zA-Z])/') { $d = $matches[1] + ':/' + $d.Substring(3) }
+        if (-not [IO.Path]::IsPathRooted($d) -and $dir) { $d = Join-Path $dir $d }
+        $dir = $d
+    }
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return '' }
+    $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $zeilen = @(& git -C $dir config --get-regexp '^remote\..*\.(url|gh-resolved)$' 2>$null)
+    $ErrorActionPreference = $alt
+    $url = @{}; $fest = ''
+    foreach ($z in $zeilen) {
+        if ($z -match '^remote\.(.+)\.gh-resolved\s') { $fest = $matches[1] }
+        elseif ($z -match '(?i)^remote\.(.+)\.url\s+\S*github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$') { $url[$matches[1]] = $matches[2] }
+    }
+    foreach ($r in @($fest, 'upstream', 'github', 'origin')) { if ($r -and $url.ContainsKey($r)) { return $url[$r] } }
+    return ''
 }
 
 # Registrierbare Domaene, vereinfacht: zwei Stufen, bei co.uk und Verwandten drei. IP-Adressen bleiben ganz.
@@ -547,8 +571,13 @@ function Get-Urteile([string]$name, $inp, $s, $k, [bool]$kopflos, [string]$cwd) 
                 if ($rest -notmatch '(?i)(-X\s*|--method[=\s]+)[''"]?(POST|PUT|PATCH|DELETE)|\s(-f|-F|--field|--raw-field|--input)[=\s]') { continue }
                 if ($rest -match '(?i)\brepos/([\w.-]+/[\w.-]+)') { $ort = $matches[1] } elseif ($rest -match '(?i)\bgists\b') { $ort = 'gist' }
             }
+            elseif ($art -match '(?i)^repo\s') {
+                if ($art -match '(?i)create' -and $rest -match '^\s+["'']?([\w.-]+/[\w.-]+)') { $ort = $matches[1] }
+                if ($rest -match '(?i)--(?:public|internal)\b|--visibility[=\s]+["'']?(?:public|internal)') { $orte += 'github.com (oeffentliches Repo)' }
+            }
             elseif ($rest -match '(?i)(?:-R|--repo)[=\s]+["'']?(?:https://github\.com/)?([\w.-]+/[\w.-]+)') { $ort = $matches[1] }
             elseif ($rest -match '(?i)github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)') { $ort = $matches[1] }
+            else { $ort = Get-GhOrt $c.Substring(0, $m.Groups[1].Index) $cwd }
             if ($ort -and -not (Test-EigenesKonto $ort)) { $orte += ('github.com/' + $ort) }
         }
         foreach ($o in ($orte | Select-Object -Unique)) { $urteile += @{ regel = 'senden'; ziel = $o; sperren = $true; frage = (-not $kopflos) } }
@@ -704,9 +733,17 @@ function Get-Text($v) {
     return $sb.ToString()
 }
 
+# Das Protokoll teilen sich alle Sessions, der Mutex gilt nur je Session: Ist die Datei gerade belegt, wartet der Aufruf
+# kurz und verzichtet sonst auf die Zeile. Daran darf die Pruefung nie scheitern, sonst ginge ein Fund verloren.
 function Write-Protokoll($zeile) {
-    if (-not (Test-Path -LiteralPath $StandDir)) { New-Item -ItemType Directory -Path $StandDir | Out-Null }
-    Add-Content -LiteralPath (Join-Path $StandDir 'protokoll.jsonl') -Value ($zeile | ConvertTo-Json -Compress -Depth 5) -Encoding UTF8
+    $text = $zeile | ConvertTo-Json -Compress -Depth 5
+    for ($i = 0; $i -lt 20; $i++) {
+        try {
+            if (-not (Test-Path -LiteralPath $StandDir)) { New-Item -ItemType Directory -Force -Path $StandDir -ErrorAction Stop | Out-Null }
+            Add-Content -LiteralPath (Join-Path $StandDir 'protokoll.jsonl') -Value $text -Encoding UTF8 -ErrorAction Stop
+            return
+        } catch { Start-Sleep -Milliseconds 25 }
+    }
 }
 
 function Get-Sperrtext($u, $s) {
