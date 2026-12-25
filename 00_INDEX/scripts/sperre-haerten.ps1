@@ -71,8 +71,16 @@ $staende = $ort.kopie + '-staende'
 function Get-Staende {
     if (-not (Test-Path -LiteralPath $staende)) { return @() }
     return @(Get-ChildItem -LiteralPath $staende -Directory | Where-Object {
-        (Test-Path -LiteralPath (Join-Path $_.FullName 'einstellungen.json')) -and
+        (Test-StandLesbar $_.FullName) -and
         (@(Get-KopieFehlt (Join-Path $_.FullName 'kopie')).Count -eq 0) } | Sort-Object Name -Descending)
+}
+# Beschaedigt (Einstellungen nicht lesbar oder eine Sperre leer, etwa nach einem Stromausfall): zaehlt nicht als Stand.
+function Test-StandLesbar([string]$ordner) {
+    $e = Join-Path $ordner 'einstellungen.json'
+    if (-not (Test-Path -LiteralPath $e)) { return $false }
+    try { $j = [System.IO.File]::ReadAllText($e) | ConvertFrom-Json } catch { return $false }
+    if (-not $j -or -not $j.hooks) { return $false }
+    return (@(Get-ChildItem -LiteralPath (Join-Path $ordner 'kopie') -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -eq 0 -and $_.Name -match '\.(ps1|json)$' }).Count -eq 0)
 }
 $keinStand = "Kein frueherer Stand gespeichert, nichts geaendert. Ganz ausschalten geht mit -Entfernen."
 
