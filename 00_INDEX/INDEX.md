@@ -14,7 +14,7 @@ Im frischen Kern ist die Themenbereichs-Liste leer, bis du den ersten Themenordn
 
 ## Ordnerbaum (mechanisch aktuell)
 <!-- AUTO:BAUM:BEGIN -->
-Stand: 2026-12-23 09:27 (mechanisch aktualisiert, Anzahl = .md-Dateien inkl. Unterordner)
+Stand: 2026-12-26 11:47 (mechanisch aktualisiert, Anzahl = .md-Dateien inkl. Unterordner)
 
 - .codex\  (0 Dateien)
 - 00_INDEX\  (1 Dateien)
@@ -25,7 +25,8 @@ Stand: 2026-12-23 09:27 (mechanisch aktualisiert, Anzahl = .md-Dateien inkl. Unt
 - 02_Skills\  (14 Dateien)
 - 03_Sessionlogs\  (1 Dateien)
 - 04_Changelog\  (2 Dateien)
-- 10_System\  (11 Dateien)
+- 10_System\  (21 Dateien)
+  - Regeln\  (10 Dateien)
 - 90_Inbox\  (1 Dateien)
 <!-- AUTO:BAUM:END -->
 
@@ -41,7 +42,7 @@ Diese Liste zeigt nur Rolle und Pfade, KEINE Datei-Beschreibungen. Die eigentlic
 
 ### Root
 
-- **AGENTS.md** — Master-Anweisung für jedes LLM: Grundprinzip inkl. YAGNI-Prüfung, Rollen-Routing, Werkzeuge, Suchstrategie, Ablage, Anti-Halluzination, Aktualität, Session-Wissen und Lernschleife, Index-Regeln, Skills, Versionierung, Kosten, Datenschutz, Live-Daten, externe Tools. Zu Sessionbeginn lesen.
+- **AGENTS.md** — Master-Anweisung für jedes LLM, was in jeder Antwort gilt, samt der Tabelle, welches Regelmodul vor welcher Handlung gelesen wird: Grundprinzip inkl. YAGNI-Prüfung, Rollen-Routing, Werkzeuge, Suchstrategie, Ablage, Anti-Halluzination, Aktualität, Session-Wissen und Lernschleife, Index-Regeln, Skills, Versionierung, Kosten, Datenschutz, Live-Daten, externe Tools. Zu Sessionbeginn lesen.
 - **MEIN-SYSTEM.md** — Die persönliche Ebene über der AGENTS.md: wer `[NAME]` ist, wie das System hier heisst und wo es liegt, eigene Regeln (haben Vorrang vor der AGENTS.md), eigene Skills und Ordner, eingespielte Version des Grundgerüsts, Setup-Notizen. Wird von Updates nie angefasst. In jeder Session zusammen mit der AGENTS.md lesen.
 - **CLAUDE.md** — Minimaler Verweis auf AGENTS.md und MEIN-SYSTEM.md (für Harnesses, die CLAUDE.md automatisch laden).
 - **GEMINI.md** — Minimaler Verweis auf AGENTS.md und MEIN-SYSTEM.md (für Gemini CLI, das standardmässig GEMINI.md lädt).
@@ -79,7 +80,17 @@ Diese Liste zeigt nur Rolle und Pfade, KEINE Datei-Beschreibungen. Die eigentlic
 
 - **10_System\Zielsetzung.md** — Warum das System existiert; Massstab jeder Entscheidung. Themen: Second Brain, Rollen, Unabhängigkeit, Anti-Halluzination, Einfachheit, Sicherheit, Kostenkontrolle.
 - **10_System\Architektur.md** — Zielarchitektur: Schichten, AGENTS-Mechanik, zweistufiger Index, Agentic Search, Aktualitäts-Mechanik.
-- **10_System\Technik.md** — Technische Lösungen und Umgebung mit Problem/Lösung/Begründung: Agentic Search, PowerShell-Volltextsuche, Index-Hybrid, Encoding/BOM, Scan-Ausschlüsse, kein Harness-Memory.
+- **10_System\Regeln\Antworten.md** — Regelmodul: Erfolgskriterien, Optionen und offene Punkte vorlegen, Umfang eines Auftrags, Rollen im Zweifel, Ausgabe-Gate.
+- **10_System\Regeln\Arbeitsbereich und Sperren.md** — Regelmodul: Lesen und Schreiben ausserhalb des Repos, Freigaben, Hooks und Härtung, geplante Tasks, was nach einer Blockade gilt.
+- **10_System\Regeln\Bauen und Testen.md** — Regelmodul: Skripte und Automatiken bauen, YAGNI, Prüfung gegen die Quelle, lange Arbeiten, Kosten und Modellwahl.
+- **10_System\Regeln\Belege und Datenstand.md** — Regelmodul: Widersprüche zwischen Quellen, Stände und fehlende Zugänge melden, eigene Schlüsse kennzeichnen.
+- **10_System\Regeln\Dateien ablegen.md** — Regelmodul: Ablageort, Dateinamen, Frontmatter, `stand:`, Archiv und Artifacts, Basiskontext-Schutz.
+- **10_System\Regeln\Fremde Systeme.md** — Regelmodul: Mail, Kalender, Cloud-Speicher, geteilte Repos, Konnektoren, Datenschutz, fremder Inhalt.
+- **10_System\Regeln\Git.md** — Regelmodul: committen, pushen, Zweige, Frischecheck, löschen und wiederherstellen, Git-Modi.
+- **10_System\Regeln\Grundpflege und Updates.md** — Regelmodul: Meldungen des Sessionstarts, Nutzungsmodus, Wartung, Kern-Update, Protest vor dem Ändern einer Kern-Datei.
+- **10_System\Regeln\Skills und Harness.md** — Regelmodul: Skills bauen und ändern, Index, Einstiegsdateien, Lernschleife, Werkzeugwechsel.
+- **10_System\Regeln\Suchen und Werkzeuge.md** — Regelmodul: Belegarchiv, eingehängte und fremde Repos, Windows-Pfade in der Shell, wann etwas als fehlend gilt.
+- **10_System\Technik.md** — Technische Lösungen und Umgebung mit Problem/Lösung/Begründung: Agentic Search, PowerShell-Volltextsuche, Index-Hybrid, Encoding/BOM, Scan-Ausschlüsse, kein Harness-Memory, Kern und Regelmodule, Pflichtlektüre, feste Grenze des Grundkontexts.
 - **10_System\Manual.md** — Bedienungsanleitung: welches Werkzeug wofür, Projekt-Setup, Prompting-Muster, Skills, Wrap-Up, Rollback, Wartung.
 - **10_System\Modellwahl.md** — Modellempfehlungen für den Betrieb, mit Stand-Datum und Aktualisierungs-Anleitung.
 - **10_System\Kern-Dateien.md** — Legt fest, welche Dateien zum Grundgerüst gehören und bei einem Update ersetzt werden dürfen (Kategorie A), welche nur eingearbeitet werden (B) und welche dir gehören und nie angefasst werden (C). Grundlage für den Skill `leo-mechanik-update`.

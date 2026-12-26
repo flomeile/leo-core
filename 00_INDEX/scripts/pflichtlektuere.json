@@ -1,5 +1,5 @@
 {
-  "_zweck": "Regeln der Sperre guard-pflichtlektuere.ps1 (seit 7.0): welche Datei vor welcher Handlung in derselben Session ganz gelesen sein muss. Gegenstueck zur Tabelle der Regelmodule in AGENTS.md; wer dort eine Zeile aendert, zieht sie hier nach. Mechanik, wird bei Updates ersetzt. Doku: 10_System/Technik.md, Abschnitt Pflichtlektuere.",
+  "_zweck": "Regeln der Sperre guard-pflichtlektuere.ps1 (seit 7.0): welche Datei vor welcher Handlung in derselben Session ganz gelesen sein muss. Gegenstueck zur Tabelle der Regelmodule in AGENTS.md; wer dort eine Zeile aendert, zieht sie hier nach. Mechanik, wird bei Updates ersetzt. Doku: Kopf von guard-pflichtlektuere.ps1.",
   "_modus": "scharf = sperrt mit Grund und Weg, test = protokolliert nur, aus = tut nichts",
   "modus": "scharf",
   "ordner": {

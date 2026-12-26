@@ -1140,9 +1140,11 @@ $cat = "Regelmodule"
 # 10_System\Regeln. Ein Modul ohne Zeile in der Tabelle liest niemand, eine Zeile ohne Modul schickt ins Leere.
 $modulOrdner = Join-Path (Join-Path $repo "10_System") "Regeln"
 $kernText = [IO.File]::ReadAllText((Join-Path $repo "AGENTS.md")).Replace("`r`n", "`n")
+# Ein eigenes Modul des Besitzers steht in MEIN-SYSTEM.md, weil er die AGENTS.md nicht anfasst.
+$meinText = if (Test-Path -LiteralPath (Join-Path $repo "MEIN-SYSTEM.md")) { [IO.File]::ReadAllText((Join-Path $repo "MEIN-SYSTEM.md")) } else { "" }
 $module = @(Get-ChildItem -LiteralPath $modulOrdner -Filter '*.md' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'README.md' })
-$ohneVerweis = @($module | Where-Object { -not $kernText.Contains('10_System\Regeln\' + $_.Name) } | ForEach-Object { $_.Name })
-$insLeere = @([regex]::Matches($kernText, '10_System\\Regeln\\([^`\\*]+\.md)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique | Where-Object { -not (Test-Path -LiteralPath (Join-Path $modulOrdner $_)) })
+$ohneVerweis = @($module | Where-Object { -not ($kernText + $meinText).Contains('10_System\Regeln\' + $_.Name) } | ForEach-Object { $_.Name })
+$insLeere = @([regex]::Matches(($kernText + $meinText), '10_System\\Regeln\\([^`\\*]+\.md)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique | Where-Object { -not (Test-Path -LiteralPath (Join-Path $modulOrdner $_)) })
 if (-not $module.Count -and -not $insLeere.Count) {
     Add-Check "WARN" $cat "Kein Regelmodul unter 10_System\Regeln und keine Tabelle dazu in AGENTS.md. Das Update auf 7.0 ist nicht zu Ende (Skill leo-mechanik-update)."
 } elseif ($ohneVerweis.Count -or $insLeere.Count) {
@@ -2088,7 +2090,7 @@ $cat = "Lean"
 # dabei je Qualitaet geopfert wird. Deshalb misst der Check gegen die eigene
 # letzte Referenzgroesse: Waechst der Pflichtkontext seit dem letzten Hinweis um
 # mehr als 15 Prozent, meldet er sich einmal und zieht die Referenz danach selbst
-# nach. So kommt der Hinweis bei jedem Wachstumsschritt genau einmal und nie als
+# nach. (Seit 7.0 steht darunter zusaetzlich eine feste Grenze, die der Besitzer setzt.) So kommt der Hinweis bei jedem Wachstumsschritt genau einmal und nie als
 # Dauerwarnung, und ein erfolgreicher Optimierungslauf senkt die Referenz sofort.
 # Die Baseline-Datei gehoert dem Besitzer (Kern-Dateien.md, Kategorie C). Wer neu
 # kalibrieren will, loescht sie einfach; der naechste Lauf legt sie neu an.
@@ -2114,7 +2116,8 @@ function Write-LeanBaseline([double]$AgentsKB, [double]$KontextKB) {
         "# Referenzgroessen fuer den Wachstums-Hinweis des Health-Checks (Kategorie Lean).",
         "# Keine Grenze und kein Zielwert: Der Check meldet sich, wenn der in jeder Session",
         "# geladene Pflichtkontext seit diesen Werten um mehr als 15 Prozent gewachsen ist,",
-        "# und schreibt die Werte danach selbst fort. Wachstum wird nie gekappt.",
+        "# und schreibt die Werte danach selbst fort. Die feste Grenze steht in",
+        "# 00_INDEX/grundkontext-grenze.txt.",
         "# Neu kalibrieren: diese Datei loeschen, der naechste Lauf legt sie neu an.",
         ("agents_kb=" + $AgentsKB.ToString("0.0", [System.Globalization.CultureInfo]::InvariantCulture)),
         ("kontext_kb=" + $KontextKB.ToString("0.0", [System.Globalization.CultureInfo]::InvariantCulture)),

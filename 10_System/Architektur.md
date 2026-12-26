@@ -2,19 +2,19 @@
 titel: Architektur
 zweck: Die Zielarchitektur des KI-Systems
 type: systemdoku
-version: 1.1
-letzte_aenderung: 2026-08-03
+version: 1.2
+letzte_aenderung: 2026-12-26
 ---
 
 # Architektur des KI-Systems
 
 ## Zielbild in fünf Sätzen
-Ein lokales Repo (`C:\Leo`) mit thematischen Markdown-Ordnern ist die einzige Quelle der Wahrheit. Eine herstellerneutrale `AGENTS.md` im Root trägt alle Arbeitsregeln; lokale `AGENTS.md` je Themenordner definieren die Rollen, die das LLM selbstständig anhand der Frage aktiviert. Das LLM greift agentisch über Datei-Werkzeuge und Volltextsuche zu, geführt von einem zweistufigen, teilmechanischen Index. Skills sind harness-neutrale Markdown-Anweisungen, auffindbar über ein Register. Git plus GitHub sichert alles automatisch; die Mechanik (Index, Sync) läuft ohne LLM per Task Scheduler.
+Ein lokales Repo (`C:\Leo`) mit thematischen Markdown-Ordnern ist die einzige Quelle der Wahrheit. Eine herstellerneutrale `AGENTS.md` im Root trägt die Arbeitsregeln für jede Antwort, zehn Regelmodule unter `10_System\Regeln` die für einzelne Handlungen; lokale `AGENTS.md` je Themenordner definieren die Rollen, die das LLM selbstständig anhand der Frage aktiviert. Das LLM greift agentisch über Datei-Werkzeuge und Volltextsuche zu, geführt von einem zweistufigen, teilmechanischen Index. Skills sind harness-neutrale Markdown-Anweisungen, auffindbar über ein Register. Git plus GitHub sichert alles automatisch; die Mechanik (Index, Sync) läuft ohne LLM per Task Scheduler.
 
 ## Die drei Schichten
 1. **Ablage (Repo):** lokale Markdown-Dateien, thematisch geordnet, in Obsidian editierbar, versioniert. Tool-unabhängig.
 2. **Zugriff (Werkzeuge):** native Werkzeuge des jeweiligen Harness (Coding-Agent: Read/Grep/Edit; Chat: Filesystem + PowerShell). PowerShell nur, wo native Werkzeuge fehlen.
-3. **Anweisung (AGENTS-Mechanik):** Root-`AGENTS.md` (alle allgemeinen Regeln) + lokale `AGENTS.md` je Themenordner (Rolle, themenspezifische Regeln). `CLAUDE.md` und `GEMINI.md` sind nur Verweise. Chat-Harnesses ohne Auto-Load brauchen einen Einzeiler-Systemprompt, der auf AGENTS.md zeigt; mehr nicht.
+3. **Anweisung (AGENTS-Mechanik):** Root-`AGENTS.md` (was in jeder Antwort gilt) + Regelmodule in `10_System\Regeln` (was eine Handlung regelt, gelesen vor dieser Handlung) + lokale `AGENTS.md` je Themenordner (Rolle, themenspezifische Regeln). `CLAUDE.md` und `GEMINI.md` sind nur Verweise. Chat-Harnesses ohne Auto-Load brauchen einen Einzeiler-Systemprompt, der auf AGENTS.md zeigt; mehr nicht.
 
 ## Rollen-Routing
 Das LLM erkennt aus der Frage selbst, welche Themenordner betroffen sind, liest deren lokale AGENTS.md und nimmt die Rolle(n) ein. Mehrere Themen gleichzeitig sind normal. Explizite Rollen-Vorgabe im Prompt schlägt die Selbsterkennung. Die Zuordnungstabelle steht in der Root-AGENTS.md und wird vom Index-Skript mechanisch gepflegt.
@@ -37,7 +37,7 @@ Primärzugriff: Root-Index lesen, lokalen Themen-Index lesen, mit Synonymen im I
 Externe Systeme hängen am Harness, nicht am Repo: Die Anbindung lebt in der Harness-Konfiguration, das Repo bleibt reines Markdown plus Git und damit lock-in-frei. Externe Systeme sind Live-Quellen, kein zweites Gedächtnis; standardmässig read-only, Dauerwissen wandert per Ingest ins Repo. Regeln: Root-AGENTS.md Abschnitt 16.
 
 ## Zentrale Regeln, harness-unabhängig
-Die Wahrheit über Arbeitsregeln liegt in EINER Datei: `C:\Leo\AGENTS.md`. Coding-Agents und Claude-Produkte laden sie automatisch (direkt oder via CLAUDE.md-Verweis); Chat-Projekte verweisen mit einem Einzeiler darauf. Ändert man die Regeln, ändert man eine Datei.
+Die Wahrheit über Arbeitsregeln liegt in `C:\Leo\AGENTS.md` und den Regelmodulen, auf die ihre Tabelle verweist. Jede Regel hat dort einen Ort; die wenigen Sätze, die in Kern und Modul stehen, vergleicht der Health-Check. Coding-Agents und Claude-Produkte laden sie automatisch (direkt oder via CLAUDE.md-Verweis); Chat-Projekte verweisen mit einem Einzeiler darauf. Wo es Hooks gibt, setzt die Pflichtlektüre das Lesen der Module durch (`Technik.md`, Abschnitt "Pflichtlektüre"), überall sonst gilt die Tabelle als Textregel. Eigene Regeln stehen in `MEIN-SYSTEM.md`.
 
 ## Was bewusst NICHT verwendet wird
 - **Harness-eigene Memory-Speicher:** ein zweites, undurchsichtiges Gedächtnis neben den Markdowns, nicht versioniert, nicht lock-in-frei. Widerspricht dem Kernprinzip (Root-AGENTS.md Abschnitt 1).

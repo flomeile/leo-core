@@ -3,7 +3,7 @@ name: leo-system-optimierung
 trigger: '"system-optimierung", "system optimieren", "optimierungslauf", "pruefset fahren", "prüfset fahren", "messlauf", "regeltreue messen"'
 zweck: Misst mit kalten Prüfset-Läufen, ob das System seine eigenen Regeln einhält, leitet aus Durchfallern gezielte Regel- oder Mechanik-Fixes ab und misst nach; Rollback bei sinkender Quote
 type: skill
-version: 3.2
+version: 3.3
 ---
 
 # Skill: Leo System-Optimierung
@@ -50,13 +50,13 @@ Für jeden Durchfaller die Wurzel bestimmen, denn sie entscheidet die Fix-Sorte:
 - **Textregel zweimal wirkungslos:** mechanisches Netz bauen (Health-Check-Prüfung, Hook), nicht dieselbe Regel ein drittes Mal umformulieren.
 - **Einmaliger Ausrutscher ohne Muster:** protokollieren, nichts umbauen (kleinster Eingriff).
 
-Jeder Fix folgt der Trennlinie steuernd/begründend (Root-AGENTS.md, Abschnitt 10): Normatives in die AGENTS.md, die Erzählung in `10_System\Detailregeln aus AGENTS.md.md`. Basiskontext-Änderungen nur mit expliziter Bestätigung plus Changelog. Regeln werden nie gelöscht oder verwässert, um Tokens zu sparen.
+Jeder Fix folgt der Trennlinie steuernd/begründend (Root-AGENTS.md, Abschnitt 10): Normatives in die AGENTS.md, wenn es in jeder Antwort wirken muss, sonst in das Regelmodul der Handlung (`10_System\Regeln`, seit 7.0), eigene Regeln nach `MEIN-SYSTEM.md`, Abschnitt 2, die Erzählung in `10_System\Detailregeln aus AGENTS.md.md`. Basiskontext-Änderungen nur mit expliziter Bestätigung plus Changelog. Regeln werden nie gelöscht oder verwässert, um Tokens zu sparen.
 
 ### 5. Nachmessen, proportional
 Nach gezielten Fixes: Delta-Lauf nur über die betroffenen Fälle. Nach einem umfangreichen Umbau: volles Set erneut, und die Iteration wiederholt sich, bis die Quote hält. Sinkt die Quote gegenüber dem Ausgangswert, wird der Umbau zurückgerollt (Checkpoint aus Schritt 1).
 
 ### 6. Lean-Stand erheben
-`pwsh -NoProfile -ExecutionPolicy Bypass -File "00_INDEX\scripts\health-check.ps1"` (im Repo-Root), Kategorie `Lean` ansehen. Bei WARN: Erzählungen nach der Trennlinie auslagern. Feste Schwellen gibt es nicht: Der Check misst AGENTS.md und Pflichtkontext gegen die eigene letzte Referenzgrösse in `00_INDEX\lean-baseline.txt`, meldet sich bei jedem Wachstumsschritt von 15 Prozent einmal und schreibt die Referenz danach selbst fort. Nach einem erfolgreichen Optimierungslauf sinkt sie beim nächsten Lauf von selbst auf den kleineren Stand; von Hand ist nichts nachzuführen.
+`pwsh -NoProfile -ExecutionPolicy Bypass -File "00_INDEX\scripts\health-check.ps1"` (im Repo-Root), Kategorie `Lean` ansehen. Bei WARN: Erzählungen nach der Trennlinie auslagern. Zwei Messungen stehen dort. Die feste Grenze (`00_INDEX\grundkontext-grenze.txt`, seit 7.0) meldet FAIL, sobald der Grundkontext darüber liegt; sie gehört `[NAME]`. Der Wachstums-Hinweis daneben hat keine feste Schwelle: Der Check misst AGENTS.md und Pflichtkontext gegen die eigene letzte Referenzgrösse in `00_INDEX\lean-baseline.txt`, meldet sich bei jedem Wachstumsschritt von 15 Prozent einmal und schreibt die Referenz danach selbst fort. Nach einem erfolgreichen Optimierungslauf sinkt sie beim nächsten Lauf von selbst auf den kleineren Stand; von Hand ist nichts nachzuführen.
 
 ### 6a. Modellstand des Systems prüfen (seit 3.3)
 Ein System veraltet, wenn die Welt sich weiterdreht und niemand nachsieht. Drei Prüfungen, jede mit Beleg:

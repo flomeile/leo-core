@@ -1,0 +1,71 @@
+# eigene-regeln-pruefen-tests.ps1
+# Regressionsreihe fuer eigene-regeln-pruefen.ps1 (seit 7.0) mit einem Wegwerf-Repo im Temp-Ordner.
+#   pwsh -NoProfile -File 00_INDEX\scripts\eigene-regeln-pruefen-tests.ps1
+#   pwsh -NoProfile -File 00_INDEX\scripts\eigene-regeln-pruefen-tests.ps1 -Exe powershell
+# Bewusst ASCII-only; Umlaute entstehen ueber [char].
+param([string]$Exe = 'pwsh')
+
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+try { [Console]::OutputEncoding = $utf8 } catch { }
+$skript = Join-Path $PSScriptRoot 'eigene-regeln-pruefen.ps1'
+$exePfad = (Get-Command $Exe -ErrorAction Stop).Source
+$k = Join-Path ([System.IO.Path]::GetTempPath()) ('eigene regeln ' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$ue = [string][char]0xFC
+$fehler = 0; $anzahl = 0
+function Pruefe([string]$name, [bool]$gut, [string]$zeige = '') { $script:anzahl++; if ($gut) { "ok          $name" } else { $script:fehler++; "ABWEICHUNG  $name  $zeige" } }
+function Schreibe([string]$rel, [string]$t) { $p = Join-Path $k $rel; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $p) | Out-Null; [System.IO.File]::WriteAllText($p, $t, $utf8) }
+function G { & git -C $k -c user.name=Test -c user.email=test@example.org -c core.autocrlf=false -c commit.gpgsign=false -c core.hooksPath=/dev/null @args 2>&1 | Out-Null }
+function Lauf([string[]]$mehr = @()) {
+    $aus = & $exePfad -NoProfile -ExecutionPolicy Bypass -File $skript -Repo $k @mehr 2>&1 | Out-String
+    return @{ code = $LASTEXITCODE; out = $aus }
+}
+try {
+    New-Item -ItemType Directory -Force -Path $k | Out-Null
+    $kopf = "---`ntitel: Regeln`nversion: 1.0`n---`n`n"
+    $auto = "<!-- AUTO:ROLLEN:BEGIN -->`n{0}`n<!-- AUTO:ROLLEN:END -->`n"
+    $kern = "# Regeln`n`nErste Regel des Kerns. Zweite Regel f${ue}r alle.`n`n- Dritte Regel mit Punkt.`n`n"
+    G init -q
+    Schreibe 'AGENTS.md' ($kopf + $kern + ($auto -f 'leer'))
+    Schreibe 'MEIN-SYSTEM.md' "| Eingespielte Version | 1.0 |`n"
+    G add -- AGENTS.md MEIN-SYSTEM.md; G commit -q -m eins; G tag v1.0
+
+    $r = Lauf
+    Pruefe '1 unveraendert: keine eigenen Saetze' ($r.code -eq 0 -and $r.out -match 'Keine eigenen Saetze') $r.out
+
+    # Der Besitzer ergaenzt zwei Saetze, formuliert einen um und hat eigene Rollen im automatischen Block.
+    $eigen = $kern.Replace('Zweite Regel', 'Meine zweite Regel') + "Briefe gr${ue}ssen immer mit Namen. Sonntags wird nicht committet.`n`n"
+    Schreibe 'AGENTS.md' ($kopf + $eigen + ($auto -f '| 20_Garten | Gartenberater |'))
+    G add -- AGENTS.md; G commit -q -m zwei
+    $stand = (& git -C $k rev-parse HEAD).Trim()
+
+    # Update: neue AGENTS.md, ein Modul; ein Satz im Kern, einer in MEIN-SYSTEM.md, einer im Modul mit Umbruch.
+    Schreibe 'AGENTS.md' ($kopf + "# Regeln`r`n`r`nErste Regel des Kerns.`r`nBriefe gr${ue}ssen immer mit Namen.`r`n")
+    Schreibe '10_System/Regeln/Git.md' "Dritte Regel mit Punkt.`n`nMeine zweite`nRegel f${ue}r alle.`n"
+    $r = Lauf
+    Pruefe '2 ein Satz fehlt: gemeldet mit Exitcode 1' ($r.code -eq 1 -and $r.out -match 'FEHLT: Sonntags wird nicht committet\.' -and $r.out -match '1 von 3') $r.out
+    Pruefe '3 Fundort im Kern, Umlaut heil' ($r.out.Contains("steht in AGENTS.md: Briefe gr${ue}ssen immer mit Namen.")) $r.out
+    Pruefe '4 Fundort im Modul, Umbruch egal' ($r.out -match 'steht in 10_System/Regeln/Git\.md: Meine zweite Regel') $r.out
+    Pruefe '5 automatischer Block zaehlt nicht' ($r.out -notmatch 'Gartenberater') $r.out
+
+    Schreibe 'MEIN-SYSTEM.md' "| Eingespielte Version | 2.0 |`n`nSonntags wird nicht committet.`n"
+    $r = Lauf
+    Pruefe '6 alles da: Exitcode 0' ($r.code -eq 0 -and $r.out -match 'Alle 3 eigenen Saetze sind noch da') $r.out
+
+    Schreibe '10_System/Regeln/Git.md' "Dritte Regel mit Punkt.`n`nMeine zweite Regel f${ue}r alle.`nZweite Regel f${ue}r alle.`n"
+    $r = Lauf
+    Pruefe '7 umformulierter Satz steht wieder da' ($r.code -eq 0 -and $r.out -match 'steht wieder in 10_System/Regeln/Git\.md: Zweite Regel') $r.out
+
+    G add -- AGENTS.md MEIN-SYSTEM.md 10_System/Regeln/Git.md; G commit -q -m drei
+    $r = Lauf @('-Stand', $stand)
+    Pruefe '8 nach dem Commit mit -Stand' ($r.code -eq 0 -and $r.out -match 'Alle 3 eigenen') $r.out
+    $r = Lauf
+    Pruefe '9 Version ohne Tag: nicht pruefbar' ($r.code -eq 2 -and $r.out -match 'v2\.0 ist nicht erreichbar') $r.out
+    $r = Lauf @('-Stand', $stand, '-Von', 'v1.0')
+    Pruefe '10 Version von Hand' ($r.code -eq 0) $r.out
+    Schreibe 'MEIN-SYSTEM.md' "keine Tabelle`n"; G add -- MEIN-SYSTEM.md; G commit -q -m vier
+    $r = Lauf
+    Pruefe '11 Version unlesbar: nicht pruefbar' ($r.code -eq 2 -and $r.out -match 'keine lesbare Version') $r.out
+} finally { if (Test-Path -LiteralPath $k) { Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction SilentlyContinue } }
+""
+if ($fehler) { "$fehler von $anzahl Faellen ABWEICHEND"; exit 1 }
+"Alle $anzahl Faelle wie erwartet"

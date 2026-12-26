@@ -320,7 +320,7 @@ try {
                     # Seit 6.1 auch fuer die Sperren nach dem Werkzeugaufruf und beim Sessionstart ($sperrZusatz).
                     if ($ereignis.Name -ne 'PreToolUse' -and $sp.Count -gt 0) {
                         $zs = @($sperrZusatz | Where-Object { $_.name -eq $sp[0] -and $_.ereignis -eq $ereignis.Name })
-                        if ($zs.Count -gt 0) { if ($zs[0].timeout) { foreach ($n in $neue) { $n.timeout = $zs[0].timeout } }; if ($zs[0].matcher) { $g.matcher = $zs[0].matcher } elseif ($g.Contains('matcher')) { $g.Remove('matcher') } }
+                        if ($zs.Count -gt 0) { if ($zs[0].timeout) { foreach ($n in @($neue | Where-Object { [string]$_.command -match ('-Skript ' + $sp[0] + '$') })) { $n.timeout = $zs[0].timeout } }; if ($zs[0].matcher) { $g.matcher = $zs[0].matcher } elseif ($g.Contains('matcher')) { $g.Remove('matcher') } }
                     }
                     $g.hooks = $neue
                     $gruppen += $g
