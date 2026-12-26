@@ -461,6 +461,25 @@ if ($tool -in @("Bash", "PowerShell")) {
         })
     }
     $cmdN = Expand-BekannteVariablen $cmdO
+    # Wer nur liest, ist kein Ziel (seit 7.0): "mkdir -p <Scratchpad>; diff x <Schutzkopie>" war gesperrt, obwohl fremd nur
+    # gelesen wird. Ein Befehl zwischen ;, && und || faellt aus der Pfadsuche, wenn jedes Glied seiner Pipeline mit einem
+    # Lesebefehl beginnt und er weder umleitet noch etwas einsetzt, ausfuehrt oder in eine Variable oder Datei ablegt.
+    # Nicht auf der Liste, weil sie selbst schreiben koennen: less (-o), uniq mit zwei Dateien, sed -n ausser "1,40p" oder
+    # "/x/p". Eine Klammer (PowerShell fuehrt "cat (copy a b)" aus) und ein maskiertes oder nicht aufgehendes Zitat heben die
+    # Ausnahme auf, weil dann nicht sicher ist, wo ein Befehl endet.
+    $zitatRx = '"[^"\r\n]*"|''[^''\r\n]*'''
+    $nurLesenRx = '^\s*(?:cat|head|tail|wc|diff|cmp|stat|ls|dir|grep|egrep|rg|findstr|jq|cut|tr|uniq(?=(?:\s+-[cdiu]+)*\s*$)|sha256sum|md5sum|test|type|sed\s+-n\s+(?:''(?:[0-9$]+|/[^/\\"'']*/)(?:,(?:[0-9$]+|/[^/\\"'']*/))?p''|"[0-9,]+p"|[0-9,]+p)(?=\s)(?!.*\s-)|git\s+(?:-C\s+(?:"[^"]*"|''[^'']*''|\S+)\s+)?(?:log|show|diff|status|blame|grep|ls-files|rev-parse|branch\s+-vv(?=\s*$))|Get-Content|gc|Get-ChildItem|gci|Get-Item|Test-Path|Select-String|sls|Select-Object|Measure-Object|Sort-Object|Format-Table|Format-List|Out-String|Get-FileHash|Compare-Object)(?:\.exe)?(?=\s|$)'
+    if ($cmdN -notmatch '\\["'']' -and [regex]::Replace($cmdN, $zitatRx, '') -notmatch '["'']') {
+        $cmdN = [regex]::Replace($cmdN, '(?:"[^"\r\n]*"|''[^''\r\n]*''|[^"'';&\r\n])+', {
+            param($m)
+            $teil = $m.Value
+            if ($teil -match '[><`{]|\$\(|--out|-OutVariable|-ov\b|-PipelineVariable|-pv\b|\s-i\b' -or $teil -cmatch '\s-O|--open-files|--pre\b') { return $teil }
+            if ([regex]::Replace($teil, $zitatRx, ' ') -match '\(') { return $teil }
+            foreach ($glied in [regex]::Matches($teil, '(?:"[^"\r\n]*"|''[^''\r\n]*''|[^"''|])+')) { if ($glied.Value -notmatch $nurLesenRx) { return $teil } }
+            return ' '
+        })
+    }
+
     # Das Programm von sed ist kein Pfad (seit 6.7): "0,/^x$/s//y/" las sich als Laufwerk S:. Entfernt wird nur das zitierte
     # Programm direkt hinter sed und seinen Schaltern; nennt es ein Laufwerk, schreibt es selbst (Befehl w) oder fuehrt es aus (e), bleibt es.
     # Zu den Schaltern gehoert -i.bak, auf macOS auch die Endung als eigenes Wort (sed -i '' '...'). Unter GNU waere dieses

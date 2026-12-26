@@ -70,7 +70,8 @@ $rxFremdName = [regex]'(?i)(?<![\w@./\\-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+
 # Veroeffentlichen ueber gh und Kopieren auf fremde Rechner (seit 6.7).
 $rxKopie = [regex]'(?im)(?:^|[;&|({])\s*(?:scp|sftp|rsync)(?:\.exe)?\s[^|;&\r\n]*?(?:[\w.-]+@)?([\w-]+(?:\.[\w-]+)+):'
 $rxGist = [regex]'(?im)(?:^|[;&|({])\s*gh(?:\.exe)?\s+gist\s+(?:create|edit)\b'
-$rxGhSchreib = [regex]'(?im)(?:^|[;&|({])\s*(?:\w+=\S*\s+)*gh(?:\.exe)?\s+((?:issue|pr|release)\s+(?:comment|create|edit|close|reopen|review|upload)|repo\s+(?:create|fork|edit)|api)\b([^\r\n]*)'
+# Der Rest reicht bis zum Ende des Teilbefehls; ein Text in Anfuehrungszeichen darf Zeilenumbrueche und Trennzeichen haben.
+$rxGhSchreib = [regex]'(?im)(?:^|[;&|({])\s*(?:\w+=\S*\s+)*gh(?:\.exe)?\s+((?:issue|pr|release)\s+(?:comment|create|edit|close|reopen|review|upload)|repo\s+(?:create|fork|edit)|api)\b((?>(?:"[^"]*"|''[^'']*''|[^\r\n;&|])*))'
 $rxLokal = [regex]'(?i)^https?://(localhost|127\.0\.0\.1|\[::1\]|[^/:]*\.localhost)([:/?#]|$)'
 $rxSchreibShell = [regex]'(?i)(>>?|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\btee\b|\bsed\s+-i|\bCopy-Item\b|\bMove-Item\b|\bNew-Item\b|\bRemove-Item\b|\bcp\s|\bmv\s|\brm\s|\btouch\s|WriteAllText|WriteAllLines|AppendAllText)'
 $rxWort = [regex]'[\p{L}\p{N}]+'
@@ -259,7 +260,9 @@ function Test-FremdPfad([string]$n, $k) {
 function Test-Steuer([string]$n, $k) {
     if (-not $n) { return $false }
     $rel = Get-Rel $n $k
-    if ($null -ne $rel) { return $k.rxSteuer.IsMatch($rel) }
+    # Ein Arbeitsbaum unter .claude\worktrees ist eine Kopie des Repos (seit 7.0): Steuernd ist darin dieselbe Datei wie im
+    # Repo, nicht jede. Vorher fragte die Sperre dort bei jeder Datei, kopflos war sie gesperrt.
+    if ($null -ne $rel) { return $k.rxSteuer.IsMatch(($rel -replace '(?i)^\.claude[\\/]worktrees[\\/][^\\/]+[\\/]', '')) }
     return $k.rxSteuerAussen.IsMatch($n)
 }
 
@@ -309,27 +312,36 @@ function Test-EigenesKonto([string]$ort) {
 }
 
 # Das Repo, in das ein gh-Aufruf ohne -R schreibt: GH_REPO, sonst das Repo des Ordners, in den davor gewechselt wird, sonst
-# das des Arbeitsverzeichnisses. gh nimmt den mit "gh repo set-default" gesetzten Remote, sonst upstream vor origin.
-function Get-GhOrt([string]$davor, [string]$cwd) {
-    if ($davor -match '(?i)\bGH_REPO\s*=\s*["'']?(?:https://github\.com/)?([\w.-]+/[\w.-]+)') { return $matches[1] }
-    $dir = $cwd
-    foreach ($m in [regex]::Matches($davor, '(?im)(?:^|[;&|({])\s*(?:cd|sl|Set-Location|Push-Location|pushd)\s+(?:-(?:Literal)?Path\s+)?("[^"]+"|''[^'']+''|[^\s;&|]+)')) {
-        $d = $m.Groups[1].Value.Trim('"', '''')
-        if ($istWin -and $d -match '^/([a-zA-Z])/') { $d = $matches[1] + ':/' + $d.Substring(3) }
-        if (-not [IO.Path]::IsPathRooted($d) -and $dir) { $d = Join-Path $dir $d }
-        $dir = $d
-    }
-    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return '' }
-    $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $zeilen = @(& git -C $dir config --get-regexp '^remote\..*\.(url|gh-resolved)$' 2>$null)
-    $ErrorActionPreference = $alt
+# das des Arbeitsverzeichnisses. gh nimmt den mit "gh repo set-default" gesetzten Remote, sonst upstream vor origin. Seit 7.0
+# heisst '?', dass sich das Ziel nicht bestimmen laesst (Variable, unbekannter Ordner); dann wird gefragt statt geschwiegen.
+function Get-GhRemote($zeilen) {
     $url = @{}; $fest = ''
     foreach ($z in $zeilen) {
-        if ($z -match '^remote\.(.+)\.gh-resolved\s') { $fest = $matches[1] }
+        if ($z -match '^remote\.(.+)\.gh-resolved\s+(\S+)') { $fest = $matches[1]; if ($matches[2] -match '^[\w.-]+/[\w.-]+$') { return $matches[0] } }
         elseif ($z -match '(?i)^remote\.(.+)\.url\s+\S*github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$') { $url[$matches[1]] = $matches[2] }
     }
     foreach ($r in @($fest, 'upstream', 'github', 'origin')) { if ($r -and $url.ContainsKey($r)) { return $url[$r] } }
-    return ''
+    foreach ($r in $url.Keys) { return $url[$r] }
+    return ''   # kein Repo auf GitHub: gh bricht selbst ab
+}
+
+function Get-GhOrt([string]$davor, [string]$cwd) {
+    $env1 = [regex]::Matches($davor, '(?i)\bGH_REPO\s*=\s*["'']?(?:https://)?(?:github\.com/)?([^\s"'';&|]+)')
+    if ($env1.Count) { $w = $env1[$env1.Count - 1].Groups[1].Value; if ($w -match '^[\w.-]+/[\w.-]+$') { return $w }; return '?' }
+    $dir = $cwd
+    foreach ($m in [regex]::Matches($davor, '(?im)(?:^|[;&|({])\s*(?:cd|sl|chdir|Set-Location|Push-Location|pushd)\s+(?:-(?:Literal)?Path\s+)?("[^"]+"|''[^'']+''|(?:\\ |[^\s;&|])+)')) {
+        $d = $m.Groups[1].Value.Trim('"', '''').Replace('\ ', ' ')
+        if ($istWin -and $d -match '^/([a-zA-Z])(/|$)') { $d = $matches[1] + ':/' + $d.Substring([math]::Min(3, $d.Length)) }
+        if ($d -match '^~(?=/|\\|$)') { $d = [Environment]::GetFolderPath('UserProfile') + $d.Substring(1) }
+        if ($d -match '[$`*?%]') { return '?' }
+        if (-not [IO.Path]::IsPathRooted($d) -and $dir) { $d = Join-Path $dir $d }
+        $dir = $d
+    }
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return '?' }
+    $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $zeilen = @(& git -C $dir config --get-regexp '^remote\..*\.(url|gh-resolved)$' 2>$null) } catch { $zeilen = @() }
+    $ErrorActionPreference = $alt
+    return (Get-GhRemote $zeilen)
 }
 
 # Registrierbare Domaene, vereinfacht: zwei Stufen, bei co.uk und Verwandten drei. IP-Adressen bleiben ganz.
@@ -565,20 +577,36 @@ function Get-Urteile([string]$name, $inp, $s, $k, [bool]$kopflos, [string]$cwd) 
         $orte = @()
         foreach ($m in $rxKopie.Matches($c)) { $orte += $m.Groups[1].Value }
         if ($rxGist.IsMatch($c)) { $orte += 'gist.github.com' }
-        foreach ($m in $rxGhSchreib.Matches($c)) {
-            $art = $m.Groups[1].Value; $rest = $m.Groups[2].Value; $ort = ''
+        $cg = $c -replace '[\\`]\r?\n', ' '   # Fortsetzungszeile gehoert zum selben Aufruf
+        foreach ($m in $rxGhSchreib.Matches($cg)) {
+            $art = $m.Groups[1].Value; $rest = $m.Groups[2].Value; $ziele = @()
+            # Schalter nur ausserhalb laengerer Texte suchen, damit ein "-R eigenes/repo" im Kommentartext nicht zaehlt
+            $kurz = $rest -replace '"[^"]*\s[^"]*"|''[^'']*\s[^'']*''', ' "" '
+            $davor = $cg.Substring(0, $m.Groups[1].Index)
             if ($art -eq 'api') {
+                if ($kurz -match '(?i)(?:-X\s*|--method[=\s]+)["'']?GET\b') { continue }
                 if ($rest -notmatch '(?i)(-X\s*|--method[=\s]+)[''"]?(POST|PUT|PATCH|DELETE)|\s(-f|-F|--field|--raw-field|--input)[=\s]') { continue }
-                if ($rest -match '(?i)\brepos/([\w.-]+/[\w.-]+)') { $ort = $matches[1] } elseif ($rest -match '(?i)\bgists\b') { $ort = 'gist' }
+                if ($rest -match '(?i)\brepos/([\w.-]+/[\w.-]+)') { $ziele += $matches[1] }
+                elseif ($rest -match '(?i)\brepos/\{owner\}/\{repo\}') { $ziele += (Get-GhOrt $davor $cwd) }
+                elseif ($rest -match '(?i)\bgists\b') { $ziele += 'gist' }
+                elseif ($rest -match '(?i)\bgraphql\b' -and $rest -notmatch '(?i)\bmutation\b|\s--input\b|=@') { continue }
+                else { $ziele += '?' }
             }
             elseif ($art -match '(?i)^repo\s') {
-                if ($art -match '(?i)create' -and $rest -match '^\s+["'']?([\w.-]+/[\w.-]+)') { $ort = $matches[1] }
-                if ($rest -match '(?i)--(?:public|internal)\b|--visibility[=\s]+["'']?(?:public|internal)') { $orte += 'github.com (oeffentliches Repo)' }
+                if ($art -match '(?i)create' -and $kurz -match '^\s+["'']?([\w.-]+/[\w.-]+)') { $ziele += $matches[1] }
+                if ($kurz -match '(?i)--(?:public|internal)\b|--visibility[=\s]+["'']?(?:public|internal)') { $orte += 'github.com (oeffentliches Repo)' }
             }
-            elseif ($rest -match '(?i)(?:-R|--repo)[=\s]+["'']?(?:https://github\.com/)?([\w.-]+/[\w.-]+)') { $ort = $matches[1] }
-            elseif ($rest -match '(?i)github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)') { $ort = $matches[1] }
-            else { $ort = Get-GhOrt $c.Substring(0, $m.Groups[1].Index) $cwd }
-            if ($ort -and -not (Test-EigenesKonto $ort)) { $orte += ('github.com/' + $ort) }
+            else {
+                foreach ($r in [regex]::Matches($kurz, '(?i)(?:(?<=\s)-R[=\s]*|--repo[=\s]+)["'']?(?:https://)?(?:[\w-]+\.[\w.-]+/)?([^\s"'']+)')) {
+                    $ziele += $(if ($r.Groups[1].Value -match '^[\w.-]+/[\w.-]+$') { $r.Groups[1].Value } else { '?' })
+                }
+                if (-not $ziele.Count -and $kurz -match '(?i)github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)') { $ziele += $matches[1] }
+                if (-not $ziele.Count) { $ziele += (Get-GhOrt $davor $cwd) }
+            }
+            foreach ($ort in $ziele) {
+                if ($ort -eq '?') { $orte += 'github.com (Ziel-Repo nicht bestimmbar)' }
+                elseif ($ort -and -not (Test-EigenesKonto $ort)) { $orte += ('github.com/' + $ort) }
+            }
         }
         foreach ($o in ($orte | Select-Object -Unique)) { $urteile += @{ regel = 'senden'; ziel = $o; sperren = $true; frage = (-not $kopflos) } }
     }

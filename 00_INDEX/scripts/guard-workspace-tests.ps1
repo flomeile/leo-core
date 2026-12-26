@@ -28,7 +28,8 @@
 #                         mitgelieferte settings.json unter Windows startet
 param(
     [string]$Skript = (Join-Path $PSScriptRoot 'guard-workspace.ps1'),
-    [string]$Exe = ""
+    [string]$Exe = "",
+    [string]$Anteil = ""   # z.B. "1/4": nur jeder vierte Fall, damit vier Laeufe die Reihe gleichzeitig abarbeiten (seit 7.0)
 )
 
 $isWindowsHost = [System.IO.Path]::DirectorySeparatorChar -eq '\'
@@ -404,6 +405,20 @@ $neuFaelle += @(
     @{ n = "239 uniq liest Fremdes";        erw = "PASS"; tool = "Bash"; cmd = "uniq -f 1 $fremdG/a.txt 2>/dev/null" }
     @{ n = "240 less -o schreibt";          erw = "DENY"; tool = "Bash"; cmd = "less -o '$fremdG/x.md' README.md" }
     @{ n = "241 Copy-Item in Klammern";     erw = "DENY"; tool = "PowerShell"; cmd = "New-Item a.md; Get-Content (Copy-Item README.md '$fremdS/x.md' -PassThru)" }
+    # Seit 7.0: Ein Befehl, der nur liest, ist neben einem schreibenden kein Ziel. Die Gegenfaelle schreiben doch.
+    @{ n = "242 neben mkdir fremd gelesen"; erw = "PASS"; tool = "Bash"; cmd = "mkdir -p 90_Inbox/neu; diff README.md $fremdS/x.md" }
+    @{ n = "243 cp im Repo, dann Pipeline"; erw = "PASS"; tool = "Bash"; cmd = "cp README.md 90_Inbox/a.md && cat '$fremdS/x.md' | head -5" }
+    @{ n = "244 git log eines anderen Repos"; erw = "PASS"; tool = "Bash"; cmd = "touch a.md; git -C '$fremdS/repo' log -3" }
+    @{ n = "245 Get-Content fremd";         erw = "PASS"; tool = "PowerShell"; cmd = "New-Item a.md; Get-Content '$fremdS/x.md' | Select-Object -First 3" }
+    @{ n = "246 fremd gelesen und umgeleitet"; erw = "DENY"; tool = "Bash"; cmd = "touch a.md; cat README.md > $fremdS/x.md" }
+    @{ n = "247 Pipeline endet in tee";     erw = "DENY"; tool = "Bash"; cmd = "touch a.md; cat README.md | tee $fremdS/x.md" }
+    @{ n = "248 Pipeline endet in Set-Content"; erw = "DENY"; tool = "PowerShell"; cmd = "New-Item a.md; Get-Content README.md | Set-Content '$fremdS/x.md'" }
+    @{ n = "249 Schreiben eingesetzt";      erw = "DENY"; tool = "Bash"; cmd = "touch a.md; cat `$(cp README.md $fremdS/x.md)" }
+    @{ n = "250 git diff --output";         erw = "DENY"; tool = "Bash"; cmd = "touch a.md; git diff --output=$fremdS/x.md" }
+    @{ n = "251 sed -n mit w neben touch";  erw = "DENY"; tool = "Bash"; cmd = "touch a.md; sed -n '1,5w $fremdS/x.md' README.md" }
+    @{ n = "252 Semikolon im Zitat";        erw = "DENY"; tool = "Bash"; cmd = "sh -c `"cat a; cp README.md $fremdS/x.md`"" }
+    @{ n = "253 Lesen zuerst, dann cp";     erw = "DENY"; tool = "Bash"; cmd = "cat README.md; cp README.md $fremdS/x.md" }
+    @{ n = "254 cp auf der zweiten Zeile";  erw = "DENY"; tool = "Bash"; cmd = "cat README.md`ncp README.md $fremdS/x.md" }
 )
 if (-not $IsMacOS) {
     $neuFaelle += , @{ n = "199 GNU-sed -i '' und Datei"; erw = "DENY"; tool = "Bash"; cmd = "sed -n -i '' '$fremdG/a.txt'" }
@@ -419,6 +434,7 @@ if ($isWindowsHost) {
     )
 }
 $faelle = @(if ($isWindowsHost) { $windowsFaelle } else { $posixFaelle }) + $folgeFaelle + $freigabeFaelle + $profilFaelle + $neuFaelle
+if ($Anteil -match '^(\d+)/(\d+)$') { $tk = [int]$matches[1] - 1; $tn = [int]$matches[2]; $faelle = @(for ($ti = $tk; $ti -lt $faelle.Count; $ti += $tn) { $faelle[$ti] }) }
 
 function Ruf($skript, $fall, $exe, $cwd) {
     $ti = if ($fall.ContainsKey('ti')) { $fall.ti } elseif ($fall.tool -in @("Write","Edit")) { @{ file_path = $fall.file } } else { @{ command = $fall.cmd } }
