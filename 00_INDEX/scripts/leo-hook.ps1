@@ -25,7 +25,7 @@
 # ASCII-only: laeuft unter Windows PowerShell 5.1 und PowerShell 7.
 param(
     [Parameter(Mandatory)][string]$Repo,
-    [Parameter(Mandatory)][ValidateSet('guard-read', 'guard-workspace', 'guard-git', 'guard-mail', 'guard-fremdsysteme', 'guard-extern', 'guard-finanzen', 'guard-fremdinhalt', 'eingehaengte-repos-aktuell', 'pruef-frontmatter', 'version-check')][string]$Skript,
+    [Parameter(Mandatory)][ValidateSet('guard-read', 'guard-workspace', 'guard-git', 'guard-mail', 'guard-fremdsysteme', 'guard-extern', 'guard-finanzen', 'guard-fremdinhalt', 'guard-pflichtlektuere', 'eingehaengte-repos-aktuell', 'pruef-frontmatter', 'version-check')][string]$Skript,
     [string]$Hook = ''
 )
 
@@ -59,8 +59,9 @@ if ($imRepo -and $Skript -like 'guard-*') {
 # einer Meldung, die sagt, wie die Kopie heilt. Exit 2 zeigt Claude Code die Meldung als Sperrgrund an.
 # Seit 6.1 gehoert guard-finanzen.ps1 dazu; sicherheitsmail.json nicht: Fehlt sie, blendet die Finanz-Sperre keine
 # Mails aus und meldet das im Audit, sperrt aber nichts zu viel. Seit 6.2 ebenso guard-fremdinhalt.ps1; fehlt
-# fremdinhalt.json, laesst der Fremd-Modus alles durch und protokolliert den Fehler.
-$teile = @('lib\arbeitsbereich.ps1', 'lib\schutzliste.ps1', 'lib\eingehaengt-ausschluss.ps1', 'guard-read.ps1', 'guard-workspace.ps1', 'guard-git.ps1', 'guard-mail.ps1', 'guard-fremdsysteme.ps1', 'guard-extern.ps1', 'guard-finanzen.ps1', 'guard-fremdinhalt.ps1')
+# fremdinhalt.json, laesst der Fremd-Modus alles durch und protokolliert den Fehler. Seit 7.0 gehoert
+# guard-pflichtlektuere.ps1 dazu; fehlt pflichtlektuere.json, laesst die Pflichtlektuere alles durch und protokolliert es.
+$teile = @('lib\arbeitsbereich.ps1', 'lib\schutzliste.ps1', 'lib\eingehaengt-ausschluss.ps1', 'guard-read.ps1', 'guard-workspace.ps1', 'guard-git.ps1', 'guard-mail.ps1', 'guard-fremdsysteme.ps1', 'guard-extern.ps1', 'guard-finanzen.ps1', 'guard-fremdinhalt.ps1', 'guard-pflichtlektuere.ps1')
 $fehlt = @($teile | Where-Object { -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot ($_ -replace '\\', [string][System.IO.Path]::DirectorySeparatorChar))) })
 if ($fehlt.Count -gt 0) {
     $imSystem = $PSScriptRoot -notmatch '[\\/]\.leo-sperren[\\/]'
@@ -93,6 +94,8 @@ $env:LEO_KIND_REPO = $kind
 $env:LEO_REPO_PFAD = $kind
 
 if ($Skript -like 'guard-*') {
+    # Die Pflichtlektuere (seit 7.0) gilt den Regeln dieses Repos; in einem anderen Projekt gibt es sie nicht.
+    if ($nurSperren -and $Skript -eq 'guard-pflichtlektuere') { exit 0 }
     $ziel = Join-Path $PSScriptRoot ($Skript + '.ps1')
     if (-not (Test-Path -LiteralPath $ziel)) {
         [Console]::Error.WriteLine("Sperre $Skript fehlt in der Kopie ($PSScriptRoot). Der Besitzer fuehrt sperre-haerten.ps1 oder hooks-einrichten.ps1 erneut aus. $virenschutz")
@@ -100,7 +103,7 @@ if ($Skript -like 'guard-*') {
     }
     if ($Skript -in @('guard-read', 'guard-workspace')) { & $ziel -Repo $zone }
     # Der Fremd-Modus (seit 6.2) misst eigene Orte und steuernde Dateien am Repo des Kinds, auch in fremden Projekten.
-    elseif ($Skript -in @('guard-git', 'guard-fremdsysteme', 'guard-fremdinhalt')) { & $ziel -Repo $kind }
+    elseif ($Skript -in @('guard-git', 'guard-fremdsysteme', 'guard-fremdinhalt', 'guard-pflichtlektuere')) { & $ziel -Repo $kind }
     else { & $ziel }
     exit $LASTEXITCODE
 }

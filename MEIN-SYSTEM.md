@@ -36,7 +36,7 @@ Die Dateinamen deiner Skills musst du beim Umbenennen allerdings selbst mitziehe
 
 ## 2. Meine eigenen Regeln
 
-Hier stehen deine Ergänzungen und Abweichungen zur `AGENTS.md`. Sie haben Vorrang. Schreibe sie hierher und nicht in die `AGENTS.md`, dann kann ein Update sie nicht anfassen.
+Hier stehen deine Ergänzungen und Abweichungen zur `AGENTS.md` und zu den Regelmodulen in `10_System\Regeln`. Sie haben Vorrang. Schreibe sie hierher und nicht dorthin, dann kann ein Update sie nicht anfassen. Diese Datei wird in jeder Session geladen: Eine Regel, die nur ein Thema betrifft, steht besser in der `AGENTS.md` dieses Themenordners.
 
 Beispiele für das, was hierher gehört: eine Stilregel, die nur für dich gilt; ein Ablageort, den du anders handhabst; eine Regel, die du bewusst aussetzt; eine Konvention für deine Dateinamen. Zwei Beispiele aus echten Systemen auf diesem Kern, beide bewusst nicht im Kern, weil andere Besitzer das Gegenteil wollen: "Zahlen immer als Ziffern, auch kleine und am Satzanfang" (eine Stilregel) und "Jede Abschlussmeldung trägt sechs Pflichtangaben: Auftrag im Wortlaut, Zeitpunkte, Ausgeführtes, Ergebnis mit Zahlen, Belege, Offenes" (ein auditierbares Meldungsformat, das mit den Kürze-Regeln der `AGENTS.md`, Abschnitt 1 kollidiert und deshalb nur hier stehen kann).
 
@@ -74,7 +74,7 @@ Welche Version des Grundgerüsts bei dir eingespielt ist. Der Skill `leo-mechani
 
 | | |
 |---|---|
-| Eingespielte Version | 6.7 |
+| Eingespielte Version | 7.0 |
 | Eingespielt am | *(Datum deiner Einrichtung)* |
 | Quelle | https://github.com/flomeile/leo-core |
 

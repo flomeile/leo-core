@@ -81,6 +81,16 @@
             "onFailure": "block"
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit|NotebookEdit|MultiEdit|Bash|PowerShell|Read|Grep|Glob|NotebookRead|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-pflichtlektuere",
+            "onFailure": "block"
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -130,7 +140,7 @@
         "hooks": [
           {
             "type": "command",
-            "timeout": 15,
+            "timeout": 60,
             "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-fremdinhalt"
           }
         ]
@@ -141,8 +151,13 @@
         "hooks": [
           {
             "type": "command",
-            "timeout": 15,
+            "timeout": 60,
             "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-fremdinhalt"
+          },
+          {
+            "type": "command",
+            "timeout": 60,
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}\\00_INDEX\\scripts\\leo-hook.ps1\" -Repo \"${CLAUDE_PROJECT_DIR}\" -Skript guard-pflichtlektuere"
           }
         ]
       }

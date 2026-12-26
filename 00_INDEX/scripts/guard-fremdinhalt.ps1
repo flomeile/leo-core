@@ -68,9 +68,7 @@ $rxDateiOption = [regex]'(?i)(?:-o|-O|--output|-OutFile|-InFile|-T|--upload-file
 $rxEndung = [regex]'(?i)\.(json|txt|html?|md|ps1|py|xml|csv|pdf|zip|log|js|css|png|jpe?g|svg|gif|exe|tmp|ics|bin|gz|tar|sh|ya?ml|env|sqlite|db|eml|docx?|xlsx?|pptx?|msi|dll|bak|cfg|ini)$'
 $rxFremdName = [regex]'(?i)(?<![\w@./\\-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|io|site|example|app|dev|xyz|info|biz|online|top|ru|cn|ch|de|at|eu|uk|us|fr|it|nl|co|ai|me|cc|tv|link|click|shop|store|live|pro|tech|cloud)(?![\w-])'
 # Veroeffentlichen ueber gh und Kopieren auf fremde Rechner (seit 6.7).
-$rxKopie = [regex]'(?im)(?:^|[;&|({])\s*(?:scp|sftp|rsync)(?:\.exe)?\s[^|;&\r\n]*?(?:[\w.-]+@)?([\w-]+(?:\.[\w-]+)+):'
-$rxGist = [regex]'(?im)(?:^|[;&|({])\s*gh(?:\.exe)?\s+gist\s+(?:create|edit)\b'
-$rxGhSchreib = [regex]'(?im)(?:^|[;&|({])\s*(?:\w+=\S*\s+)*gh(?:\.exe)?\s+((?:issue|pr|release)\s+(?:comment|create|edit|close|reopen|review|upload)|repo\s+(?:create|fork|edit)|api)\b([^\r\n]*)'
+$rxKopie = [regex]'(?im)(?:^|[;&|({])[ \t]*(?:scp|sftp|rsync)(?:\.exe)?\s[^|;&\r\n]*?(?:[\w.-]+@)?([\w-]+(?:\.[\w-]+)+):'
 $rxLokal = [regex]'(?i)^https?://(localhost|127\.0\.0\.1|\[::1\]|[^/:]*\.localhost)([:/?#]|$)'
 $rxSchreibShell = [regex]'(?i)(>>?|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\btee\b|\bsed\s+-i|\bCopy-Item\b|\bMove-Item\b|\bNew-Item\b|\bRemove-Item\b|\bcp\s|\bmv\s|\brm\s|\btouch\s|WriteAllText|WriteAllLines|AppendAllText)'
 $rxWort = [regex]'[\p{L}\p{N}]+'
@@ -259,7 +257,9 @@ function Test-FremdPfad([string]$n, $k) {
 function Test-Steuer([string]$n, $k) {
     if (-not $n) { return $false }
     $rel = Get-Rel $n $k
-    if ($null -ne $rel) { return $k.rxSteuer.IsMatch($rel) }
+    # Ein Arbeitsbaum unter .claude\worktrees ist eine Kopie des Repos (seit 7.0): Steuernd ist darin dieselbe Datei wie im
+    # Repo, nicht jede. Vorher fragte die Sperre dort bei jeder Datei, kopflos war sie gesperrt.
+    if ($null -ne $rel) { return $k.rxSteuer.IsMatch(($rel -replace '(?i)^\.claude[\\/]worktrees[\\/][^\\/]+[\\/]', '')) }
     return $k.rxSteuerAussen.IsMatch($n)
 }
 
@@ -301,35 +301,13 @@ function Get-NetzAdressen([string]$c) {
 # Dein eigenes GitHub-Konto: der Besitzer von origin dieses Repos. Ein Kommentar oder Pull Request in einem Repo dieses
 # Kontos ist kein Abfluss; jedes andere Repo, auch das oeffentliche Grundgeruest, fragt. Ohne origin auf GitHub: keines.
 function Test-EigenesKonto([string]$ort) {
-    $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $adresse = [string](& git -C $Repo config --get remote.origin.url 2>$null)
-    $ErrorActionPreference = $alt
-    if ($adresse -notmatch '(?i)github\.com[:/]+([\w.-]+)/') { return $false }
-    return $ort.StartsWith($matches[1] + '/', [StringComparison]::OrdinalIgnoreCase)
-}
-
-# Das Repo, in das ein gh-Aufruf ohne -R schreibt: GH_REPO, sonst das Repo des Ordners, in den davor gewechselt wird, sonst
-# das des Arbeitsverzeichnisses. gh nimmt den mit "gh repo set-default" gesetzten Remote, sonst upstream vor origin.
-function Get-GhOrt([string]$davor, [string]$cwd) {
-    if ($davor -match '(?i)\bGH_REPO\s*=\s*["'']?(?:https://github\.com/)?([\w.-]+/[\w.-]+)') { return $matches[1] }
-    $dir = $cwd
-    foreach ($m in [regex]::Matches($davor, '(?im)(?:^|[;&|({])\s*(?:cd|sl|Set-Location|Push-Location|pushd)\s+(?:-(?:Literal)?Path\s+)?("[^"]+"|''[^'']+''|[^\s;&|]+)')) {
-        $d = $m.Groups[1].Value.Trim('"', '''')
-        if ($istWin -and $d -match '^/([a-zA-Z])/') { $d = $matches[1] + ':/' + $d.Substring(3) }
-        if (-not [IO.Path]::IsPathRooted($d) -and $dir) { $d = Join-Path $dir $d }
-        $dir = $d
+    if ($null -eq $script:eigenesKonto) {
+        $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        $adresse = [string](& git -C $Repo config --get remote.origin.url 2>$null)
+        $ErrorActionPreference = $alt
+        $script:eigenesKonto = $(if ((Get-GhRemote @("remote.origin.url $adresse")) -match '^([\w.-]+)/') { $matches[1] + '/' } else { '' })
     }
-    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return '' }
-    $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $zeilen = @(& git -C $dir config --get-regexp '^remote\..*\.(url|gh-resolved)$' 2>$null)
-    $ErrorActionPreference = $alt
-    $url = @{}; $fest = ''
-    foreach ($z in $zeilen) {
-        if ($z -match '^remote\.(.+)\.gh-resolved\s') { $fest = $matches[1] }
-        elseif ($z -match '(?i)^remote\.(.+)\.url\s+\S*github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$') { $url[$matches[1]] = $matches[2] }
-    }
-    foreach ($r in @($fest, 'upstream', 'github', 'origin')) { if ($r -and $url.ContainsKey($r)) { return $url[$r] } }
-    return ''
+    return ($script:eigenesKonto -and $ort.StartsWith($script:eigenesKonto, [StringComparison]::OrdinalIgnoreCase))
 }
 
 # Registrierbare Domaene, vereinfacht: zwei Stufen, bei co.uk und Verwandten drei. IP-Adressen bleiben ganz.
@@ -530,6 +508,387 @@ function Get-ShellZiele([string]$c) {
     return $ziele
 }
 
+# ---------------------------------------------------------------- Veroeffentlichen ueber gh (seit 6.7, neu gelesen seit 7.0)
+# In 6.7 suchten Muster nach gh und -R im Rohtext. Das uebersah fremde Ziele hinter Anfuehrungszeichen und wurde bei langen
+# Befehlen langsam. Jetzt wird der Befehl in Woerter zerlegt: PowerShell mit dem eingebauten Parser, Bash mit Read-ShListe. Das Zeichen [char]1 vor einer Variablen oder Befehlsersetzung heisst: Wert zur Laufzeit, hier unbekannt.
+$X1 = [string][char]1
+$shHalt = [char[]]" `t`r`n;&|()<>'`"\`$``#"
+$shHaltDq = [char[]]"`"\`$``"
+$shHaltKl = [char[]]"}\`$``"
+
+function Add-ShRest([int]$ab) { [void]$script:shRest.Append($script:shT, $ab, $script:shT.Length - $ab).Append("`n") }
+
+# Liest ab $script:shI eine Befehlsliste bis $ende (')' oder leer). Jeder einfache Befehl kommt als Wortliste in $script:shAus,
+# '(' und ')' als eigene Eintraege, damit ein cd in einer Unterschale draussen nicht gilt.
+function Read-ShListe([string]$ende, [int]$tiefe) {
+    $t = $script:shT; $n = $t.Length
+    $w = [Collections.Generic.List[string]]::new(); $sb = [Text.StringBuilder]::new(); $hat = $false; $heredocs = @()
+    while ($true) {
+        if ($script:shUhr.ElapsedMilliseconds -gt 5000 -or $tiefe -gt 40) { if ($tiefe -le 40) { $script:shZeit = $true }; Add-ShRest $script:shI; $script:shI = $n; return }
+        $i = $script:shI
+        $j = if ($i -lt $n) { $t.IndexOfAny($shHalt, $i) } else { -1 }
+        if ($j -lt 0) { $j = $n }
+        if ($j -gt $i) { [void]$sb.Append($t, $i, $j - $i); $hat = $true }
+        $script:shI = $j
+        $c = if ($j -lt $n) { $t[$j] } else { [char]0 }
+        $nx = if ($j + 1 -lt $n) { $t[$j + 1] } else { [char]0 }
+        if ($c -eq [char]92) {
+            if ($nx -eq "`n") { $script:shI = $j + 2 }
+            elseif ($nx -eq "`r") { $script:shI = [math]::Min($n, $j + 3) }
+            else { if ($j + 1 -lt $n) { [void]$sb.Append($nx); $hat = $true }; $script:shI = [math]::Min($n, $j + 2) }
+            continue
+        }
+        if ($c -eq [char]39) {
+            $e = $t.IndexOf([char]39, $j + 1)
+            if ($e -lt 0) { Add-ShRest $j; $e = $n }
+            [void]$sb.Append($t, $j + 1, $e - $j - 1); $hat = $true; $script:shI = [math]::Min($n, $e + 1); continue
+        }
+        if ($c -eq [char]34) { $script:shI = $j + 1; Read-ShDoppelt $sb $true $tiefe; $hat = $true; continue }
+        if ($c -eq [char]36) {
+            if ($nx -eq [char]39) {
+                $e = $j + 2
+                while ($e -lt $n -and $t[$e] -ne [char]39) { if ($t[$e] -eq [char]92) { $e++ }; $e++ }
+                if ($e -ge $n) { Add-ShRest $j; $e = $n }
+                [void]$sb.Append($t, $j + 2, $e - $j - 2); $hat = $true; $script:shI = [math]::Min($n, $e + 1); continue
+            }
+            if ($nx -eq [char]34) { $script:shI = $j + 1; continue }
+            Read-ShErsetzung $sb $tiefe; $hat = $true; continue
+        }
+        if ($c -eq [char]96) { Read-ShErsetzung $sb $tiefe; $hat = $true; continue }
+        if ($c -eq [char]35 -and $hat) { [void]$sb.Append($c); $script:shI = $j + 1; continue }
+        # Hier endet ein Wort
+        if ($hat) { $w.Add($sb.ToString()); [void]$sb.Clear(); $hat = $false }
+        if ($c -eq ' ' -or $c -eq "`t") { $script:shI = $j + 1; continue }
+        if ($c -eq [char]35) { $e = $t.IndexOf([char]10, $j); $script:shI = $(if ($e -lt 0) { $n } else { $e }); continue }
+        if ($c -eq '<' -or $c -eq '>') {
+            if ($c -eq '<' -and $nx -eq '<' -and $j + 2 -lt $n -and $t[$j + 2] -eq '<') { $script:shI = $j + 3; continue }
+            if ($c -eq '<' -and $nx -eq '<') {
+                $m = $rxHeredoc.Match($t, $j)
+                if ($m.Success) { $heredocs += , @(($m.Groups[2].Value + $m.Groups[3].Value + $m.Groups[4].Value), [bool]$m.Groups[4].Length); $script:shI = $j + $m.Length; continue }
+            }
+            $script:shI = $j + 1; continue
+        }
+        if ($c -eq "`r") { $script:shI = $j + 1; continue }
+        # Hier endet ein Befehl
+        if ($c -eq "`n" -and $heredocs.Count) {
+            $pos = $j + 1
+            foreach ($h in $heredocs) {
+                $m = [regex]::new('(?m)^\t*' + [regex]::Escape($h[0]) + '[ \t]*\r?(?:$|(?=\)))').Match($t, [math]::Min($n, $pos))
+                $e = if ($m.Success) { $m.Index } else { Add-ShRest ([math]::Min($n, $pos)); $n }
+                $text = $t.Substring([math]::Min($n, $pos), [math]::Max(0, $e - $pos))
+                if ($w.Count -and $w[0] -match $rxShell) { Read-ShInnen $text ($w[0] -match '(?i)(pwsh|powershell)(\.exe)?$') $tiefe }
+                elseif ($h[1] -and $text.IndexOfAny([char[]]'$`') -ge 0) { Read-ShInnen $text $false $tiefe $true }
+                $pos = if ($m.Success) { $m.Index + $m.Length } else { $n }
+            }
+            $heredocs = @(); $script:shI = $pos
+            if ($w.Count) { $script:shAus.Add($w); $w = [Collections.Generic.List[string]]::new() }
+            continue
+        }
+        if ($w.Count) { $script:shAus.Add($w); $w = [Collections.Generic.List[string]]::new() }
+        if ($j -ge $n) { return }
+        $script:shI = $j + 1
+        if ($c -eq '(') { $script:shAus.Add('('); Read-ShListe ')' ($tiefe + 1); $script:shAus.Add(')') }
+        elseif ($c -eq ')' -and $ende) { return }
+    }
+}
+
+# Text in doppelten Anfuehrungszeichen (oder ein Heredoc): Ersetzungen darin werden gelesen, der Rest ist Text.
+function Read-ShDoppelt($sb, [bool]$zu, [int]$tiefe) {
+    $t = $script:shT; $n = $t.Length
+    while ($true) {
+        $i = $script:shI
+        $j = if ($i -lt $n) { $t.IndexOfAny($shHaltDq, $i) } else { -1 }
+        if ($j -lt 0) { [void]$sb.Append($t, $i, $n - $i); $script:shI = $n; if ($zu) { Add-ShRest $i }; return }
+        if ($j -gt $i) { [void]$sb.Append($t, $i, $j - $i) }
+        $script:shI = $j + 1
+        $c = $t[$j]
+        if ($c -eq [char]34) { if ($zu) { return }; [void]$sb.Append($c); continue }
+        if ($c -eq [char]92) { if ($j + 1 -lt $n) { [void]$sb.Append($t[$j + 1]); $script:shI = $j + 2 }; continue }
+        $script:shI = $j
+        Read-ShErsetzung $sb $tiefe
+    }
+}
+
+# $(...), `...`, ${...} oder $name ab $script:shI. Der Wert bleibt unbekannt, Befehle darin werden gelesen.
+function Read-ShErsetzung($sb, [int]$tiefe) {
+    $t = $script:shT; $n = $t.Length; $i = $script:shI
+    [void]$sb.Append($X1)
+    if ($t[$i] -eq [char]96) {
+        $e = $i + 1
+        while ($e -lt $n -and $t[$e] -ne [char]96) { if ($t[$e] -eq [char]92) { $e++ }; $e++ }
+        if ($e -ge $n) { Add-ShRest $i; $e = $n }
+        $innen = $t.Substring($i + 1, $e - $i - 1)
+        Read-ShInnen $innen $false $tiefe
+        [void]$sb.Append('$(').Append($innen).Append(')'); $script:shI = [math]::Min($n, $e + 1); return
+    }
+    $nx = if ($i + 1 -lt $n) { $t[$i + 1] } else { [char]0 }
+    if ($nx -eq '(') {
+        $script:shI = $i + 2; $script:shAus.Add('(')
+        Read-ShListe ')' ($tiefe + 1)
+        $script:shAus.Add(')'); [void]$sb.Append($t, $i, $script:shI - $i); return
+    }
+    if ($nx -eq '{') {
+        # Auch in ${x:-$(gh ...)} laeuft der Befehl
+        if ($tiefe -gt 40) { Add-ShRest $i; $script:shI = $n; return }
+        $leer = [Text.StringBuilder]::new(); $e = $i + 2
+        while ($true) {
+            $e = if ($e -lt $n) { $t.IndexOfAny($shHaltKl, $e) } else { -1 }
+            if ($e -lt 0) { Add-ShRest $i; $e = $n - 1; break }
+            if ($t[$e] -eq '}') { break }
+            if ($t[$e] -eq [char]92) { $e += 2; continue }
+            $script:shI = $e; Read-ShErsetzung $leer ($tiefe + 1); $e = $script:shI
+        }
+        [void]$sb.Append($t, $i, $e - $i + 1); $script:shI = $e + 1; return
+    }
+    [void]$sb.Append('$'); $script:shI = $i + 1
+}
+
+# Ein Befehlstext im Befehl: bash -c "...", eval, Heredoc an eine Shell. $nurErsetzung: nur $(...) darin zaehlt.
+function Read-ShInnen([string]$text, [bool]$ps, [int]$tiefe, [bool]$nurErsetzung = $false) {
+    if (-not $text) { return }
+    if ($ps) { foreach ($x in (Get-PsBefehle $text ($tiefe + 1))) { $script:shAus.Add($x) }; return }
+    $t0 = $script:shT; $i0 = $script:shI
+    $script:shT = $text; $script:shI = 0
+    if ($nurErsetzung) { Read-ShDoppelt ([Text.StringBuilder]::new()) $false ($tiefe + 1) }
+    else { $script:shAus.Add('('); Read-ShListe '' ($tiefe + 1); $script:shAus.Add(')') }
+    $script:shT = $t0; $script:shI = $i0
+}
+
+# Dasselbe fuer PowerShell, mit dem eingebauten Parser. && und || kennt Windows PowerShell 5.1 nicht, dort wird ; daraus.
+function Get-PsBefehle([string]$text, [int]$tiefe) {
+    $aus = [Collections.Generic.List[object]]::new(); $tok = $null; $err = $null
+    $ast = [Management.Automation.Language.Parser]::ParseInput($text, [ref]$tok, [ref]$err)
+    if ($err.Count) {
+        $z = [Text.StringBuilder]::new($text); $da = $false
+        foreach ($k in $tok) { if ([string]$k.Kind -in @('AndAnd', 'OrOr')) { $z[$k.Extent.StartOffset] = [char]';'; $z[$k.Extent.StartOffset + 1] = [char]' '; $da = $true } }
+        if ($da) { $ast = [Management.Automation.Language.Parser]::ParseInput($z.ToString(), [ref]$tok, [ref]$err) }
+        # ?? kennt 5.1 nicht: Mit -or an seiner Stelle laesst sich der Rest lesen
+        if ($err.Count -and $z.ToString().Contains('??')) { $ast2 = [Management.Automation.Language.Parser]::ParseInput(($z.ToString() -replace '\?\?=', '=' -replace '\?\?', ' -or '), [ref]$tok, [ref]$err); if (-not $err.Count) { $ast = $ast2 } }
+        if ($err.Count) { [void]$script:shRest.Append($text).Append("`n") }
+    }
+    foreach ($a in $ast.FindAll({ param($x) $x -is [Management.Automation.Language.CommandAst] -or $x -is [Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+        $w = [Collections.Generic.List[string]]::new()
+        if ($a -is [Management.Automation.Language.AssignmentStatementAst]) {
+            if ($a.Left.Extent.Text -notmatch '(?i)^\$\{?env:GH_REPO\}?$') { continue }
+            $r = $a.Right.Extent.Text.Trim()
+            $w.Add('GH_REPO=' + $(if ($r -match '^(["''])([^"''$]*)\1$') { $matches[2] } else { $X1 + $r })); $aus.Add($w); continue
+        }
+        foreach ($e in $a.CommandElements) {
+            if ($e -is [Management.Automation.Language.StringConstantExpressionAst]) { $w.Add([string]$e.Value) }
+            elseif ($e -is [Management.Automation.Language.ExpandableStringExpressionAst]) { $w.Add($(if ($e.NestedExpressions.Count) { $X1 } else { '' }) + [string]$e.Value) }
+            elseif ($e -is [Management.Automation.Language.CommandParameterAst]) { $w.Add([string]$e.Extent.Text) }
+            else { $w.Add($(if ($e.Extent.Text.StartsWith('$') -or $e.Extent.Text.StartsWith('(')) { $X1 } else { '' }) + [string]$e.Extent.Text) }
+        }
+        if ($w.Contains('--%')) { $w = [Collections.Generic.List[string]]([string[]]@((($w | Where-Object { $_ -ne '--%' }) -join ' ') -split '\s+')) }
+        if ($w.Count) { $aus.Add($w) }
+    }
+    return , $aus
+}
+
+# Alle Befehle eines Aufrufs in der Reihenfolge des Textes. $script:shRest: was sich nicht sicher lesen liess.
+function Get-Befehle([string]$c, [bool]$ps, [switch]$innen) {
+    $script:shAus = [Collections.Generic.List[object]]::new(); $script:shT = $c; $script:shI = 0; $script:shRest = [Text.StringBuilder]::new()
+    if (-not $innen) { $script:shUhr = [Diagnostics.Stopwatch]::StartNew() }   # eine Uhr fuer den ganzen Aufruf
+    if ($ps) { foreach ($x in (Get-PsBefehle $c 0)) { $script:shAus.Add($x) } } else { Read-ShListe '' 0 }
+    return , $script:shAus
+}
+
+# Das Repo aus den Remotes. '?' heisst: nicht bestimmbar (Kurzname aus einer SSH- oder Git-Einstellung), dann wird gefragt.
+function Get-GhRemote($zeilen) {
+    $url = @{}; $fest = ''
+    foreach ($z in $zeilen) {
+        if ($z -match '^remote\.(.+)\.gh-resolved\s+(\S+)') { $fest = $matches[1]; if ($matches[2] -match '^[\w.-]+/[\w.-]+$') { return $matches[0] } }
+        elseif ($z -match '(?i)^remote\.(.+)\.url\s+(?:(?:https?|ssh|git)://)?(?:[^@/\s]+@)?(?:ssh\.|www\.)?github\.com(?::\d+/|[:/])/*([\w.-]+/[\w.-]+?)(?:\.git)?/?$') { $url[$matches[1]] = $matches[2] }
+        elseif ($z -match '(?i)^remote\.(.+)\.url\s+(?:ssh://)?(?:[^@/\s]+@)?[a-z0-9][\w-]+(?::|(?<=@[\w-]+)/)[\w.-]+/[\w.-]+$') { $url[$matches[1]] = '?' }
+    }
+    foreach ($r in @($fest, 'upstream', 'github', 'origin')) { if ($r -and $url.ContainsKey($r)) { return $url[$r] } }
+    foreach ($r in $url.Keys) { return $url[$r] }
+    return ''   # kein Repo auf GitHub: gh bricht selbst ab
+}
+
+# Das Repo, in das gh ohne -R schreibt: GH_REPO, sonst das des Ordners. gh nimmt den mit "gh repo set-default" gesetzten
+# Remote, sonst upstream vor origin. '?' heisst: nicht bestimmbar.
+function Get-GhOrt([string]$ghRepo, [string]$dir) {
+    if ($ghRepo) { return (Get-RepoName $ghRepo) }
+    if (-not $dir -or $dir -eq '?' -or -not (Test-Path -LiteralPath $dir)) { return '?' }
+    if ($script:ghOrte.ContainsKey($dir)) { return $script:ghOrte[$dir] }
+    $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $zeilen = @(& git -C $dir config --get-regexp '^remote\..*\.(url|gh-resolved)$' 2>$null) } catch { $zeilen = @() }
+    $ErrorActionPreference = $alt
+    $script:ghOrte[$dir] = Get-GhRemote $zeilen
+    return $script:ghOrte[$dir]
+}
+
+function Get-RepoName([string]$w) {
+    # Ein anderer Host als github.com ist nie eines der eigenen Repos
+    $m = [regex]::Match($w, '^(?:https?://)?(?:([\w-]+\.[\w.-]+)/)?([\w.-]+/[\w.-]+?)(?:\.git)?[/})]*$')
+    if ($m.Success -and $m.Groups[1].Value -in @('', 'github.com', 'www.github.com')) { return $m.Groups[2].Value }
+    return '?'
+}
+
+$rxHeredoc = [regex]'\G<<-?[ \t]*(?:([''"])([^''"\r\n]+)\1|\\([\w.-]+)|([\w.-]+))'
+$rxShell = [regex]'(?i)^(?:.*[\\/])?(?:bash|sh|zsh|dash|pwsh|powershell|cmd|eval|iex|Invoke-Expression)(?:\.exe)?$'
+$rxGhName = [regex]'(?i)^(?:.*[\\/])?gh(?:\.exe)?$|gh\.exe$'
+# Schreibender gh-Aufruf in einem Rest, der sich nicht sicher lesen liess
+$rxGhRest = [regex]'(?i)\bgh(?:\.exe)?["'']?\s+(?:-\S+\s+\S+\s+)?(?:(?:issue|pr|release|repo|gist|label|secret|variable|workflow|project|discussion)\s+(?!(?:list|view|status|checks|diff|checkout|clone|download|watch|get|verify)\b)[\w-]|api\b[^\r\n]*\s-(?:[fFX]|-method|-input|-field|-raw-field))'
+$rxVorsatz = [regex]'(?i)^(?:function|coproc|if|then|else|elif|do|while|until|!|\{|\}|&|time|exec|command|builtin|nohup|env|sudo|timeout|nice|stdbuf|xargs|find|winpty|setsid)$'
+# Lesende Unterbefehle je Gruppe; alles andere in diesen Gruppen gilt als Schreiben.
+$ghLesen = @{
+    issue = 'list view status'; pr = 'list view status checks diff checkout'; release = 'list view download verify verify-asset'; label = 'list'
+    repo = 'list view clone set-default gitignore license read-file read-dir'; gist = 'list view clone delete'; workflow = 'list view'; run = 'list view watch download'
+    secret = 'list'; variable = 'list get'; project = 'list view field-list item-list'; discussion = 'list view'; api = ''
+}
+$rxGhWertLang = [regex]'^--(?:title|body|body-file|comment|notes|notes-file|notes-start-tag|reason|label|assignee|milestone|project|reviewer|base|head|template|recover|description|subject|author-email|match-head-commit|target|tag|color|name|ref|field|raw-field|json|jq|duplicate-of|add-(?!readme$)\w+|remove-(?!milestone$)\w+|env|org|app|homepage|owner|source|remote|gitignore|license|team|visibility)$'
+$rxGhApiWert = [regex]'^(?:-X|-f|-F|-H|-q|-t|-p|--method|--field|--raw-field|--header|--jq|--template|--preview|--input|--cache|--hostname)$'
+
+$rxGhUrl = [regex]'(?i)^https?://([^/]+)/([\w.-]+/[\w.-]+)/(?:issues|pull|discussions|releases|actions)\b'
+$rxGhTextOption = [regex]'^(?:-[a-zA-Z]|--(?:title|body|body-file|comment|notes|notes-file|description|subject|homepage|reason|template|project|duplicate-of))$'
+function Test-GhWertoption([string]$opt, [string]$gruppe, [string]$art) {
+    if ($art -eq 'review' -and $opt -eq '--comment') { return $false }
+    if ($gruppe -eq 'repo' -and $art -eq 'edit' -and $opt -eq '--template') { return $false }
+    if ($rxGhWertLang.IsMatch($opt)) { return $true }
+    if ($gruppe -eq 'repo') { return ($opt -cmatch '^-[dghlstpr]$') }
+    if ($opt -cnotmatch '^-[abBcFfHlmnprStTqA]$') { return $false }
+    if ($art -eq 'review' -and $opt -cmatch '^-[acr]$') { return $false }
+    if ($art -eq 'merge' -and $opt -cmatch '^-[mrs]$') { return $false }
+    if ($gruppe -eq 'release' -and $opt -ceq '-p') { return $false }
+    return $true
+}
+
+# Ziele eines gh-Aufrufs (Woerter hinter gh): Name eines Repos, 'gist', 'oeffentlich', 'orgs/x' oder '?'; leer heisst nur lesen.
+function Get-GhZiele([string[]]$w, [string]$ghRepo, [string]$dir) {
+    $gruppe = ''; $art = ''; $frei = @(); $ziele = @(); $repos = @(); $opt = @{}
+    if ($w[0] -eq 'help') { return @() }
+    for ($i = 0; $i -lt $w.Count; $i++) {
+        $x = $w[$i]; $vor = if ($i) { $w[$i - 1] } else { '' }
+        $wertVon = $(if ($gruppe -eq 'api') { $rxGhApiWert.IsMatch($vor) } else { Test-GhWertoption $vor $gruppe $art })
+        if ($gruppe -ne 'api' -and $x -cmatch '^(?:-R=?|--repo(?:=|$))([\s\S]*)$') {
+            $r = $matches[1]; if (-not $r) { $i++; $r = $(if ($i -lt $w.Count) { $w[$i] } else { '' }) }
+            $repos += (Get-RepoName $r)
+            if ($wertVon) { $repos += (Get-GhOrt $ghRepo $dir) }   # "--title -R x/y": -R ist dann vielleicht selbst der Wert
+            continue
+        }
+        if ($wertVon) { $opt[$vor] = @($opt[$vor]) + $x; if ($rxGhUrl.IsMatch($x) -and -not $rxGhTextOption.IsMatch($vor)) { $frei += $x }; continue }
+        if ($x -eq '--help') { return @() }
+        if ($x -match '^-') {
+            if ($x -match '^(--[\w-]+)=([\s\S]*)$') { $opt[$matches[1]] = @($opt[$matches[1]]) + $matches[2] }
+            elseif ($gruppe -eq 'api' -and $x -cmatch '^(-[XfFHqtp])=?([\s\S]+)$') { $opt[$matches[1]] = @($opt[$matches[1]]) + $matches[2] }
+            else { $opt[$x] = @('') }
+            continue
+        }
+        if (-not $gruppe) { $gruppe = $x.ToLowerInvariant() } elseif (-not $art -and $gruppe -ne 'api') { $art = $x.ToLowerInvariant() } else { $frei += $x }
+    }
+    if (-not $ghLesen.ContainsKey($gruppe)) { return $(if ($gruppe.Length -and $gruppe[0] -eq [char]1) { @('?') } else { @() }) }
+    if ($gruppe -eq 'api') {
+        $feld = @(foreach ($o in @($opt.Keys)) { if ($o -cin @('-f', '-F', '--field', '--raw-field')) { $opt[$o] } }) | Where-Object { $_ }
+        $verb = [string](@($opt['-X']) + @($opt['--method']) | Where-Object { $_ } | Select-Object -Last 1)
+        if (-not $verb) { $verb = $(if (@($feld).Count -or $opt.ContainsKey('--input')) { 'POST' } else { 'GET' }) }
+        if ($verb -eq 'GET') { return @() }
+        if (@($opt['--hostname'] | Where-Object { $_ -and $_ -ne 'github.com' }).Count) { return @('?') }
+        $ep = ([string]($frei | Select-Object -First 1)) -replace '^(?:https?://api\.github\.com)?/+', ''
+        if ($ep -match '^repos/(?:\{owner\}|:owner)/(?:\{repo\}|:repo)(?=/|\?|$)') { return @(Get-GhOrt $ghRepo $dir) }
+        if ($ep -match '^repos/([\w.-]+/[\w.-]+)(?=/|\?|$)') { return @($matches[1]) }
+        if ($ep -match '^gists\b') { return @('gist') }
+        if ($ep -match '^orgs/([\w.-]+)(?=/|\?|$)') { return @($matches[1] + '/*') }
+        if ($ep -eq 'graphql') {
+            if ($opt.ContainsKey('--input') -or @($feld | Where-Object { $_ -match '(?i)\bmutation\b|^query=(?:@|\s*\x01)' }).Count) { return @('?') }
+            return @()
+        }
+        return @('?')
+    }
+    if (-not $art -or $art -in ($ghLesen[$gruppe] -split ' ')) { return @() }
+    if ($gruppe -eq 'gist') { return @('gist') }
+    if ($gruppe -eq 'project') { $o = [string](@($opt['--owner']) | Where-Object { $_ } | Select-Object -Last 1); if (-not $o -or $o -eq '@me') { return @() }; return @($(if ($o -match '^[\w.-]+$') { "$o/*" } else { '?' })) }
+    if ($gruppe -eq 'repo') {
+        $s = [string](@($opt['--visibility']) | Where-Object { $_ } | Select-Object -Last 1)
+        if ($opt.ContainsKey('--public') -or $opt.ContainsKey('--internal') -or ($s -and $s -ne 'private')) { $ziele += 'oeffentlich' }
+        if ($art -eq 'fork') { return $ziele }
+        foreach ($f in $frei) { if ($f.Contains('/') -or $f.Contains($X1) -or $f.Contains('{}')) { $ziele += (Get-RepoName $f) } }
+        if (-not $frei.Count -and $art -ne 'create' -and $art -ne 'new') { $ziele += (Get-GhOrt $ghRepo $dir) }
+        return @($ziele + $repos)
+    }
+    $mitRepo = $repos.Count -gt 0
+    foreach ($f in $frei) {
+        $u = $rxGhUrl.Match($f)
+        if ($u.Success) { $repos += $(if ($u.Groups[1].Value -match '^(?:[^@]*@)?(?:www\.)?github\.com$') { $u.Groups[2].Value } else { '?' }) }
+        elseif ($f.Contains($X1) -or $f.Contains('{}')) { if (-not $mitRepo) { $script:ghVar = 'alle' } elseif (-not $script:ghVar) { $script:ghVar = 'eintrag' } }
+    }
+    if ($gruppe -eq 'issue' -and $art -eq 'transfer' -and $frei.Count -gt 1) { $repos += (Get-RepoName $frei[-1]) }
+    if (-not $repos.Count) { $repos += (Get-GhOrt $ghRepo $dir) }
+    return $repos
+}
+
+# Alle Ziele der gh-Aufrufe eines Befehls, die nicht eigene sind, als lesbare Orte.
+function Get-GhOrte([string]$c, [bool]$ps, [string]$cwd) {
+    if ($c -notmatch '(?i)(?<![\w-])gh(?:\.exe)?(?![\w-])') { return @() }
+    if ($c.Length -gt 400000) { return @('github.com (Befehl zu lang zum Pruefen)') }
+    $script:ghVar = ''; $script:shZeit = $false; $schreibt = $false
+    $script:ghOrte = @{}; $orte = @(); $dir = $cwd; $ghRepo = ''; $stapel = [Collections.Generic.Stack[object]]::new(); $ordner = [Collections.Generic.Stack[string]]::new()
+    $befehle = Get-Befehle $c $ps
+    for ($nr = 0; $nr -lt $befehle.Count; $nr++) {
+        $b = $befehle[$nr]
+        if ($b -is [string]) { if ($b -eq '(') { $stapel.Push(@($dir, $ghRepo)) } elseif ($stapel.Count) { $dir, $ghRepo = $stapel.Pop() }; continue }
+        $i = 0; $einmal = $ghRepo; $xargs = $false
+        while ($i -lt $b.Count) {
+            if ($b[$i] -match '^(?:export|set|declare|local)$') { $i++; continue }
+            if ($b[$i] -cmatch '^([A-Za-z_]\w*)=([\s\S]*)$') { if ($matches[1] -ceq 'GH_REPO') { $einmal = $matches[2] }; $i++; continue }
+            break
+        }
+        if ($i -ge $b.Count) { $ghRepo = $einmal; continue }
+        if ($rxVorsatz.IsMatch($b[$i])) {
+            $g = -1
+            for ($k = $i; $k -lt $b.Count; $k++) {
+                if ($b[$k] -cmatch '^GH_REPO=([\s\S]*)$') { $einmal = $matches[1] } elseif ($b[$k] -eq 'xargs') { $xargs = $true }
+                if ($rxGhName.IsMatch($b[$k]) -or $rxShell.IsMatch($b[$k]) -or ($b[$k] -match '^(?:cd|pushd)$')) { $g = $k; break }
+            }
+            if ($g -lt 0) { continue }
+            $i = $g
+        }
+        $name = $b[$i]; $rest = @(for ($k = $i + 1; $k -lt $b.Count; $k++) { $b[$k] })
+        if ($name -match '^(?i)(?:cd|sl|chdir|Set-Location|Push-Location|pushd)$') {
+            if ($name -match '^(?i)pu') { $ordner.Push([string]$dir) }
+            $d = [string]($rest | Where-Object { $_ -notmatch '^-(?:Literal)?P|^--$|^/d$' } | Select-Object -First 1)
+            if ($d -match '^\x01\$\(\s*git\s+rev-parse\s+--show-toplevel\s*\)$') { continue }   # bleibt im selben Repo
+            if ($istWin -and $d -match '^/([a-zA-Z])(/|$)') { $d = $matches[1] + ':/' + $d.Substring([math]::Min(3, $d.Length)) }
+            if ($d -match '^~(?=/|\\|$)') { $d = [Environment]::GetFolderPath('UserProfile') + $d.Substring(1) }
+            if (-not $d -or $d -eq '-' -or $d -match '[\x00-\x1f*?%"<>|]') { $dir = '?'; continue }
+            if ([IO.Path]::IsPathRooted($d)) { $dir = $d } elseif ($dir -and $dir -ne '?') { $dir = Join-Path $dir $d } else { $dir = '?' }
+            continue
+        }
+        if ($name -match '^(?i)(?:popd|Pop-Location)$') { $dir = $(if ($ordner.Count) { $ordner.Pop() } else { '?' }); continue }
+        if ($rxShell.IsMatch($name)) {
+            $innen = ''
+            if ($name -match '(?i)(?:eval|iex|Invoke-Expression)$') { $innen = $rest -join ' ' }
+            else { for ($k = 0; $k -lt $rest.Count; $k++) { if ($rest[$k] -match '^(?i)(?:-(?!exec$)[a-z]*c|-com[mand]*|/{1,2}[ck])$') { $innen = (@($rest | Select-Object -Skip ($k + 1)) -join ' '); break } } }
+            # powershell "gh ..." ohne -Command
+            if (-not $innen -and $rest.Count -and $rest[0] -notmatch '^-' -and $name -match '(?i)(?:pwsh|powershell)(?:\.exe)?$') { $innen = $rest -join ' ' }
+            if ($innen -and $stapel.Count -lt 20) {
+                $o0 = $script:shRest.ToString()
+                $neu = [Collections.Generic.List[object]]::new(); $neu.Add('('); foreach ($y in (Get-Befehle $innen ($name -match '(?i)(?:pwsh|powershell|iex|Expression)(?:\.exe)?$') -innen)) { $neu.Add($y) }; $neu.Add(')')
+                [void]$script:shRest.Append($o0)
+                $befehle.InsertRange($nr + 1, $neu)
+            }
+            continue
+        }
+        if (-not $rxGhName.IsMatch($name) -or -not $rest.Count) { continue }
+        foreach ($z in @(Get-GhZiele $rest $einmal $dir)) {
+            if ($z) { $schreibt = $true; if ($xargs) { $script:ghVar = 'alle' } }
+            if ($z -eq '?') { $orte += 'github.com (Ziel-Repo nicht bestimmbar)' }
+            elseif ($z -eq 'gist') { $orte += 'gist.github.com' }
+            elseif ($z -eq 'oeffentlich') { $orte += 'github.com (oeffentliches Repo)' }
+            elseif ($z -and -not (Test-EigenesKonto $z)) { $orte += ('github.com/' + $z) }
+        }
+    }
+    # Steht das Ziel in einer Variablen, zaehlt jede fremde Repo-Adresse im Befehl; steht daneben -R, nur die Adresse eines Eintrags
+    # (sie geht -R vor). GH_HOST lenkt jedes Ziel um.
+    $rxOrt = '(?i)\bgithub\.com[/:]([\w.-]+/[\w.-]+)' + $(if ($script:ghVar -eq 'eintrag') { '/(?:issues|pull|discussions|releases|actions)\b' })
+    if ($script:ghVar) { foreach ($m in [regex]::Matches($c, $rxOrt)) { if (-not (Test-EigenesKonto $m.Groups[1].Value)) { $orte += ('github.com/' + $m.Groups[1].Value) } } }
+    if ($schreibt) { foreach ($m in [regex]::Matches($c, '(?i)\bGH_HOST\}?\s*=\s*["'']?([^\s"'';&|]+)')) { if ($m.Groups[1].Value -ne 'github.com') { $orte += 'github.com (Ziel-Repo nicht bestimmbar)' } } }
+    # Ein Rest, der sich nicht sicher lesen liess und einen gh-Aufruf enthalten kann, zaehlt als unbestimmbar.
+    if ($script:shZeit -or ($script:shRest.Length -and $rxGhRest.IsMatch($script:shRest.ToString()))) { $orte += 'github.com (Befehl nicht sicher lesbar)' }
+    return @($orte | Select-Object -Unique)
+}
+
 function Get-Urteile([string]$name, $inp, $s, $k, [bool]$kopflos, [string]$cwd) {
     $urteile = @()
     $fremd = [bool]$s.fremd
@@ -564,21 +923,10 @@ function Get-Urteile([string]$name, $inp, $s, $k, [bool]$kopflos, [string]$cwd) 
         $c = [string]$inp.command
         $orte = @()
         foreach ($m in $rxKopie.Matches($c)) { $orte += $m.Groups[1].Value }
-        if ($rxGist.IsMatch($c)) { $orte += 'gist.github.com' }
-        foreach ($m in $rxGhSchreib.Matches($c)) {
-            $art = $m.Groups[1].Value; $rest = $m.Groups[2].Value; $ort = ''
-            if ($art -eq 'api') {
-                if ($rest -notmatch '(?i)(-X\s*|--method[=\s]+)[''"]?(POST|PUT|PATCH|DELETE)|\s(-f|-F|--field|--raw-field|--input)[=\s]') { continue }
-                if ($rest -match '(?i)\brepos/([\w.-]+/[\w.-]+)') { $ort = $matches[1] } elseif ($rest -match '(?i)\bgists\b') { $ort = 'gist' }
-            }
-            elseif ($art -match '(?i)^repo\s') {
-                if ($art -match '(?i)create' -and $rest -match '^\s+["'']?([\w.-]+/[\w.-]+)') { $ort = $matches[1] }
-                if ($rest -match '(?i)--(?:public|internal)\b|--visibility[=\s]+["'']?(?:public|internal)') { $orte += 'github.com (oeffentliches Repo)' }
-            }
-            elseif ($rest -match '(?i)(?:-R|--repo)[=\s]+["'']?(?:https://github\.com/)?([\w.-]+/[\w.-]+)') { $ort = $matches[1] }
-            elseif ($rest -match '(?i)github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)') { $ort = $matches[1] }
-            else { $ort = Get-GhOrt $c.Substring(0, $m.Groups[1].Index) $cwd }
-            if ($ort -and -not (Test-EigenesKonto $ort)) { $orte += ('github.com/' + $ort) }
+        try { $orte += @(Get-GhOrte $c ($name -eq 'PowerShell') $cwd) }
+        catch {
+            $orte += 'github.com (Befehl nicht sicher lesbar)'
+            Write-Protokoll ([ordered]@{ zeit = (Get-Date).ToUniversalTime().ToString('o'); fehler = 'gh lesen: ' + [string]$_.Exception.Message; zeile = $_.InvocationInfo.ScriptLineNumber })
         }
         foreach ($o in ($orte | Select-Object -Unique)) { $urteile += @{ regel = 'senden'; ziel = $o; sperren = $true; frage = (-not $kopflos) } }
     }
@@ -874,9 +1222,9 @@ try {
     # Seit 6.7: vor dem Aufruf sperren, was hier zu pruefen gewesen waere.
     $text = [string]$roh
     if ($text -match '"hook_event_name"\s*:\s*"PreToolUse"') {
-        $netz = ($text -match '"tool_name"\s*:\s*"(WebFetch|mcp__[^"]*__(navigate|browser_batch))"') -or ($text -match '"tool_name"\s*:\s*"(Bash|PowerShell)"' -and ($rxNetz.IsMatch($text) -or $rxNetzTeil.IsMatch($text) -or $text -match '(?i)\bgh(\.exe)?\s+(gist|issue|pr|api|release)\b|\b(scp|sftp|rsync)\s'))
+        $netz = ($text -match '"tool_name"\s*:\s*"(WebFetch|mcp__[^"]*__(navigate|browser_batch))"') -or ($text -match '"tool_name"\s*:\s*"(Bash|PowerShell)"' -and ($rxNetz.IsMatch($text) -or $rxNetzTeil.IsMatch($text) -or $text -match '(?i)\bgh(\.exe)?[\\"'']*\s+(-R|--repo|gist|issue|pr|api|release|repo|label|secret|variable|workflow|run|project|discussion)\b|\b(scp|sftp|rsync)\s'))
         $kopf = ($env:LEO_KOPFLOS -eq '1')
-        $steuer = $kopf -and $text -match '"tool_name"\s*:\s*"(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)"' -and $text -match '(?i)(agents|claude|gemini)\.md|02_skills|01_basiskontext|\.claude[\\/]'
+        $steuer = $kopf -and $text -match '"tool_name"\s*:\s*"(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)"' -and $text -match '(?i)(agents|claude|gemini)\.md|02_skills|01_basiskontext|10_system[\\/]+regeln|\.claude[\\/]'
         if ($netz -or $steuer) {
             @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = ('Fremd-Modus: Die Pruefung ist an einem eigenen Fehler gescheitert (' + [string]$fehler.Exception.Message + '), deshalb gesperrt. Einmal wiederholen; bleibt der Fehler, dem Besitzer melden.') } } | ConvertTo-Json -Depth 5 -Compress
         }

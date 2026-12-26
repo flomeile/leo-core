@@ -1,6 +1,8 @@
 # Anweisung für dieses Repo
 
-Lies zuerst `AGENTS.md` im Root vollständig und befolge sie für die gesamte Session. Sie trägt die Arbeitsregeln.
+Lies zuerst `AGENTS.md` im Root vollständig und befolge sie für die gesamte Session. Sie trägt die Arbeitsregeln, die in jeder Antwort gelten.
+
+Was nur eine bestimmte Handlung regelt (Dateien ablegen, committen, ein fremdes System benutzen und weitere), steht in den Regelmodulen unter `10_System/Regeln`. Die Tabelle "Regelmodule: vor der Handlung lesen" in der `AGENTS.md` sagt, welches Modul du vor welcher Handlung ganz liest.
 
 Lies zusätzlich immer `MEIN-SYSTEM.md` im Root. Sie sagt dir, wem dieses Repo gehört, wie das System hier heisst und welche eigenen Regeln gelten. Bei Widerspruch gilt `MEIN-SYSTEM.md`.
 

@@ -331,6 +331,32 @@ function Get-RepoPfad {
     return ''
 }
 
+function Test-EigenerVerlauf($ti, $antwort, [string]$cwd) {
+    # Der Verlauf des eigenen Repos (git log, git show, git diff) ist wie Read eine eigene Datei, keine Mail (seit 7.0):
+    # Commit-Texte ueber Anmeldelinks blendeten sonst die halbe Ausgabe aus. Ausgenommen nur, wenn der ganze Befehl aus
+    # diesen Aufrufen besteht (dahinter hoechstens head oder tail) und weder Befehl noch Ausgabe eine Mail beruehrt.
+    $eigen = Get-RepoPfad
+    $cmd = [string](Get-Wert $ti "command")
+    if (-not $eigen -or -not $cmd -or -not $cwd) { return $false }
+    $wurzel = $eigen.Replace('/', '\').TrimEnd('\') + '\'
+    $innen = { param([string]$p) ([regex]::Replace($p.Trim('"', "'"), '^/([a-zA-Z])/', '$1:/').Replace('/', '\').TrimEnd('\') + '\').StartsWith($wurzel, [StringComparison]::OrdinalIgnoreCase) }
+    if (-not (& $innen $cwd)) { return $false }
+    $mailRx = '(?i)90_Inbox|\.(?:eml|msg|mbox)\b'
+    if ($cmd -match $mailRx -or $cmd -match '\$\(|`|<|--no-index|\.\.[\\/]') { return $false }
+    foreach ($m in [regex]::Matches($cmd, '\s-C\s+("[^"]*"|''[^'']*''|\S+)')) { if (-not (& $innen $m.Groups[1].Value)) { return $false } }
+    $t = [regex]::Replace($cmd, '"[^"\r\n]*"|''[^''\r\n]*''', 'Q')
+    $t = [regex]::Replace($t, '\s2>(?:&1|\s*(?:/dev/null|\$null))', ' ')
+    $zahl = 0
+    foreach ($teil in [regex]::Split($t, '\r?\n|;|&&')) {
+        if (-not $teil.Trim()) { continue }
+        if ($teil -notmatch '^\s*git(?:\.exe)?(?:\s+--no-pager|\s+-C\s+\S+|\s+-c\s+core\.quotepath=\w+)*\s+(?:log|show|diff)(?:\s[^|&<>]*)?(?:\|\s*(?:head|tail)(?:\s+-\S+|\s+\d+)*\s*)?$') { return $false }
+        $zahl++
+    }
+    if (-not $zahl) { return $false }
+    $aus = if ($antwort -is [string]) { $antwort } else { [string](Get-Wert $antwort "stdout") }
+    return ($aus -notmatch ('(?im)^(?:diff --git|\+\+\+|---|rename (?:from|to)) .*(?:' + $mailRx.Substring(4) + ')'))
+}
+
 function Get-Hash([string]$p) {
     # .NET statt Get-FileHash: Windows PowerShell 5.1, aus PowerShell 7 gestartet, findet Get-FileHash nicht.
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -847,6 +873,7 @@ try {
                 if ($a.StartsWith($b, [StringComparison]::OrdinalIgnoreCase) -and $fp -notmatch '(?i)(\\|/)90_Inbox(\\|/)' -and $fp -notmatch '(?i)\.(eml|msg|mbox)$') { $pruefen = $false }
             }
         }
+        if ($tool -in @("Bash", "PowerShell") -and (Test-EigenerVerlauf $ti $antwort ([string](Get-Wert $in "cwd")))) { $pruefen = $false }
         if ($pruefen -and $null -ne $antwort -and $smMuster.Count -gt 0) {
             $neu = Edit-Ausgabe $antwort
         }

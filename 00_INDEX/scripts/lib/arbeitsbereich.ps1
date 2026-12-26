@@ -572,10 +572,11 @@ $haertungsDateien = @(
     '00_INDEX/scripts/leo-hook.ps1', '00_INDEX/scripts/lib/arbeitsbereich.ps1',
     '00_INDEX/scripts/lib/schutzliste.ps1', '00_INDEX/scripts/lib/eingehaengt-ausschluss.ps1',
     '00_INDEX/scripts/guard-finanzen.ps1', '00_INDEX/scripts/sicherheitsmail.json',
-    '00_INDEX/scripts/guard-fremdinhalt.ps1', '00_INDEX/scripts/fremdinhalt.json')
+    '00_INDEX/scripts/guard-fremdinhalt.ps1', '00_INDEX/scripts/fremdinhalt.json',
+    '00_INDEX/scripts/guard-pflichtlektuere.ps1', '00_INDEX/scripts/pflichtlektuere.json')
 $haertungsListen = @('00_INDEX/freigegebene-pfade.txt', '00_INDEX/gesperrte-pfade.txt', '00_INDEX/extern-freigaben.txt')
-# Die Sperren als Hook-Namen (seit 6.0 sechs, seit 6.1 sieben, seit 6.2 acht).
-$sperrNamen = @('guard-read', 'guard-workspace', 'guard-git', 'guard-mail', 'guard-fremdsysteme', 'guard-extern', 'guard-finanzen', 'guard-fremdinhalt')
+# Die Sperren als Hook-Namen (seit 6.0 sechs, seit 6.1 sieben, seit 6.2 acht, seit 7.0 neun).
+$sperrNamen = @('guard-read', 'guard-workspace', 'guard-git', 'guard-mail', 'guard-fremdsysteme', 'guard-extern', 'guard-finanzen', 'guard-fremdinhalt', 'guard-pflichtlektuere')
 # Die Werkzeuge, bei denen jede Sperre laeuft. Eine Stelle fuer hooks-einrichten.ps1 (Profil und Projektdatei) und
 # sperre-haerten.ps1 (Haertung): Seit der vierten Pruefung von 6.0 nimmt die Haertung die Matcher von hier und nicht
 # aus .claude/settings.json, die der Agent beschreiben kann.
@@ -590,6 +591,8 @@ $matcherJe = @{
     # Seit 6.2: Der Fremd-Modus muss jede Quelle fremden Inhalts sehen (Lesen, Web, Subagenten, Connectoren) und
     # jeden Weg nach aussen und in steuernde Dateien.
     'guard-fremdinhalt'  = 'Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Read|NotebookRead|Grep|WebFetch|WebSearch|Agent|Task|mcp__.*'
+    # Seit 7.0: haelt eine Handlung an, bis das Regelmodul oder die lokale AGENTS.md dazu gelesen ist.
+    'guard-pflichtlektuere' = 'Write|Edit|NotebookEdit|MultiEdit|Bash|PowerShell|Read|Grep|Glob|NotebookRead|mcp__.*'
 }
 # Sperren, die zusaetzlich nach dem Werkzeugaufruf oder beim Sessionstart laufen (seit 6.1). Nur PreToolUse traegt
 # "onFailure": "block": Ein PostToolUse- oder SessionStart-Hook, der nicht startet, haelt keinen Aufruf auf, und
@@ -600,8 +603,10 @@ $sperrZusatz = @(
     @{ name = 'guard-finanzen'; ereignis = 'SessionStart'; matcher = ''; timeout = 60 }
     # Seit 6.2 der Fremd-Modus: nach dem Werkzeugaufruf die Suche nach eingeschleusten Anweisungen in Web und
     # Connectoren (Lesen und Shell wertet er aus dem Verlauf aus), am Ende jeder Antwort die Meldepflicht (Stop).
-    @{ name = 'guard-fremdinhalt'; ereignis = 'PostToolUse'; matcher = 'WebFetch|WebSearch|mcp__.*'; timeout = 15 }
-    @{ name = 'guard-fremdinhalt'; ereignis = 'Stop'; matcher = ''; timeout = 15 }
+    @{ name = 'guard-fremdinhalt'; ereignis = 'PostToolUse'; matcher = 'WebFetch|WebSearch|mcp__.*'; timeout = 60 }   # seit 7.0 statt 15: auf einem ausgelasteten Rechner lief der Hook sonst ab
+    @{ name = 'guard-fremdinhalt'; ereignis = 'Stop'; matcher = ''; timeout = 60 }
+    # Seit 7.0 die Pflichtlektuere: ein Entwurf an Dritte in der Schlussantwort, ohne dass die Voice-Datei gelesen ist.
+    @{ name = 'guard-pflichtlektuere'; ereignis = 'Stop'; matcher = ''; timeout = 60 }
 )
 
 # Welche Dateien eine Kopie der Sperren braucht, gemessen an IHRER Version (seit 6.1): Eine Kopie aus einem aelteren

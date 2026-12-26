@@ -8,7 +8,7 @@ letzte_aenderung: 2026-08-03
 
 # Manual: So nutzt du dein KI-System
 
-Alles Wissen liegt als Markdown in `C:\Leo`. Jedes LLM mit Datei-Zugriff liest zu Beginn die `AGENTS.md` im Root und weiss dann alles: Regeln, Suchstrategie, Rollen. Du legst Markdowns ab, das System findet und pflegt sie.
+Alles Wissen liegt als Markdown in `C:\Leo`. Jedes LLM mit Datei-Zugriff liest zu Beginn die `AGENTS.md` im Root und kennt damit Regeln, Suchstrategie und Rollen; was eine einzelne Handlung regelt, liest es kurz vorher im passenden Modul unter `10_System\Regeln`. Du legst Markdowns ab, das System findet und pflegt sie.
 
 Für die einmalige Ersteinrichtung (Repo, Git, Scheduler, Harness) siehe `ANLEITUNG.md` im Root. Dieses Manual ist für den laufenden Alltag.
 

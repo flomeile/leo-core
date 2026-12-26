@@ -1,0 +1,192 @@
+{
+  "_zweck": "Regeln der Sperre guard-pflichtlektuere.ps1 (seit 7.0): welche Datei vor welcher Handlung in derselben Session ganz gelesen sein muss. Gegenstueck zur Tabelle der Regelmodule in AGENTS.md; wer dort eine Zeile aendert, zieht sie hier nach. Mechanik, wird bei Updates ersetzt. Doku: Kopf von guard-pflichtlektuere.ps1.",
+  "_modus": "scharf = sperrt mit Grund und Weg, test = protokolliert nur, aus = tut nichts",
+  "modus": "scharf",
+  "ordner": {
+    "_was": "Vor dem ersten Schreiben in einem Ordner mit eigener AGENTS.md muss die AGENTS.md des tiefsten solchen Ordners gelesen sein (AGENTS.md, Abschnitt 2). Welche Ordner das sind, liest die Sperre bei jedem Aufruf vom Dateisystem; hier wird keine Liste gepflegt.",
+    "aktiv": true,
+    "ausnahmen_dateiname": [
+      "_INDEX.md"
+    ]
+  },
+  "befehle": [
+    {
+      "name": "mailversand",
+      "_muster": "nur ein Aufruf mit Python zaehlt, nicht ein grep oder cat auf das Skript",
+      "muster": "python[^|;&\\n]{0,300}?gmail-senden\\.py",
+      "ausser": "--hilfe|--help",
+      "pflicht": [
+        "01_Basiskontext/Voice and Style.md",
+        "10_System/Regeln/Fremde Systeme.md"
+      ],
+      "grund": "AGENTS.md, Abschnitte 2 und 16: vor jedem Versand die Voice-Datei und das Modul Fremde Systeme lesen"
+    },
+    {
+      "name": "git-aendern",
+      "abschnitt": true,
+      "_muster": "Teilbefehl beginnt mit git und aendert etwas; status, log, diff, fetch, add, show sind frei",
+      "muster": "^\\s*(?:(?:if|then|do|else|time|!|\\(|\\{|&|exec|env|command|nohup|xargs(?:\\s+-\\S+)*|cmd(?:\\.exe)?\\s+/c|eval\\s+[\"']?|(?:\\[[\\w.]+(?:\\[\\])?\\]\\s*)?\\$[\\w:]+\\s*=)\\s*)*(?:[A-Za-z_]\\w*=(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])*\\s+)*(?:&\\s*)?(?:['\\\"][^'\\\"\\n]*[\\\\/]git(?:\\.exe)?['\\\"]|(?:[^\\s'\\\"]*[\\\\/])?git(?:\\.exe)?)\\s+(?:-c\\s+(?:\"[^\"]*\"|'[^']*'|\\\\[\\s\"']|[^\\s\"'])+\\s+|--?(?!c\\s)[a-z][\\w-]*(?:=(?:\"[^\"]*\"|'[^']*'|\\\\[\\s\"']|[^\\s\"'])+)?\\s+)*(?:commit|push|merge|rebase|reset|restore|revert|checkout|switch|cherry-pick|clean|rm|mv|stash|branch\\s+-[dDmM]|tag\\s+(?:-d|--delete)|update-ref|worktree\\s+(?:add|remove))(?:[\\s\"']|$)",
+      "ausser": "\\s--(?:dry-run|help)(?:\\s|$)|\\sstash\\s+list",
+      "pflicht": [
+        "10_System/Regeln/Git.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor Commit, Push, Zweig, Loeschen oder Wiederherstellen das Modul Git lesen"
+    },
+    {
+      "name": "pull-request",
+      "abschnitt": true,
+      "muster": "^\\s*(?:(?:if|then|do|else|time|!|\\(|\\{|&|exec|env|command|nohup|xargs(?:\\s+-\\S+)*|cmd(?:\\.exe)?\\s+/c|eval\\s+[\"']?|(?:\\[[\\w.]+(?:\\[\\])?\\]\\s*)?\\$[\\w:]+\\s*=)\\s*)*(?:[A-Za-z_]\\w*=(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])*\\s+)*(?:&\\s*)?(?:[^\\s'\\\"]*[\\\\/])?gh(?:\\.exe)?\\s+pr\\s+(?:create|merge|close|reopen|edit|comment|review|ready)(?:\\s|$)",
+      "ausser": "\\s--help(?:\\s|$)",
+      "pflicht": [
+        "10_System/Regeln/Git.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor einem Pull Request das Modul Git lesen"
+    },
+    {
+      "name": "fremdsystem-skript",
+      "abschnitt": true,
+      "muster": "^(?>\\s*(?:(?:if|then|do|else|time|!|\\(|\\{|&|exec|env|command|nohup|xargs(?:\\s+-\\S+)*|cmd(?:\\.exe)?\\s+/c|eval\\s+[\"']?|(?:\\[[\\w.]+(?:\\[\\])?\\]\\s*)?\\$[\\w:]+\\s*=)\\s*)*(?:[A-Za-z_]\\w*=(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])*\\s+)*(?:&\\s*)?)(?!(?:cat|grep|rg|sed|awk|head|tail|less|more|ls|wc|diff|git|type|echo|printf|cp|get-content|gc|select-string|sls|get-childitem|gci|test-path|get-item|for|foreach|gh|rm|mv|chmod|find|test|nl|stat|file|sha256sum|md5sum)\\b|\\[\\s|#)[^\\n]*?google-sheets-fetch\\.py",
+      "ausser": "\\s--?(?:help|hilfe)(?:\\s|$)",
+      "pflicht": [
+        "10_System/Regeln/Fremde Systeme.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Lesen oder Schreiben in einem fremden System das Modul Fremde Systeme lesen"
+    },
+    {
+      "name": "archiv-befehl-pipe",
+      "_muster": "echo mit einem Archivpfad vor einer Pipe: Der Pfad steht nur im Text, die Pipe reicht ihn an den naechsten Befehl weiter",
+      "muster": "(?i)(?:^|[;&\\n])\\s*(?:echo|printf|write-output|write-host)\\b[^;&\\n|]*{REPONAME}(?:\\\\)? archiv[^;&\\n|]*\\|(?!\\|)",
+      "pflicht": [
+        "10_System/Regeln/Suchen und Werkzeuge.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Gang ins Belegarchiv das Modul Suchen und Werkzeuge lesen"
+    },
+    {
+      "name": "archiv-befehl",
+      "abschnitt": true,
+      "_muster": "ein Archivpfad, den echo oder printf nur ausgibt, zaehlt nicht",
+      "muster": "(?i)^(?!\\s*(?:echo|printf|write-output|write-host)\\b(?![^\\n]*(?:`|\\$\\())[^>|]*$)[\\s\\S]*?[\\\\/]{REPONAME}(?:\\\\)? archiv(?:[\\\\/\\\"']|\\s|$)",
+      "pflicht": [
+        "10_System/Regeln/Suchen und Werkzeuge.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Gang ins Belegarchiv das Modul Suchen und Werkzeuge lesen"
+    },
+    {
+      "name": "fremdes-repo",
+      "abschnitt": true,
+      "muster": "^\\s*(?:(?:if|then|do|else|time|!|\\(|\\{|&|exec|env|command|nohup|xargs(?:\\s+-\\S+)*|cmd(?:\\.exe)?\\s+/c|eval\\s+[\"']?|(?:\\[[\\w.]+(?:\\[\\])?\\]\\s*)?\\$[\\w:]+\\s*=)\\s*)*(?:[A-Za-z_]\\w*=(?:\"[^\"]*\"|'[^']*'|[^\\s\"'])*\\s+)*(?:&\\s*)?git\\s+clone\\s",
+      "pflicht": [
+        "10_System/Regeln/Suchen und Werkzeuge.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor der Arbeit mit einem fremden Repo das Modul Suchen und Werkzeuge lesen"
+    }
+  ],
+  "loeschen": {
+    "name": "repo-loeschen",
+    "_was": "rm, Remove-Item und Verwandte auf eine Datei im Repo; ausserhalb (Temp-Ordner, Artefakte) frei. git rm und git clean deckt git-aendern ab.",
+    "pflicht": [
+      "10_System/Regeln/Git.md"
+    ],
+    "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Loeschen einer Datei das Modul Git lesen"
+  },
+  "ziele": [
+    {
+      "name": "neue-notiz",
+      "nur_neu": true,
+      "_muster": "neue Markdown-Datei im Repo; ausgenommen Inbox, Sessionlogs (eigenes Schema), Skills (eigene Regel) und eingehaengte Repos (eigene AGENTS.md)",
+      "muster": "^(?!(?:[a-z]:)?/).*\\.md$",
+      "ausser": "^(?:90_inbox|03_sessionlogs|02_skills)/|(?:^|/)_index\\.md$",
+      "pflicht": [
+        "10_System/Regeln/Dateien ablegen.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Anlegen einer Datei das Modul Dateien ablegen lesen (Frontmatter, Ablageort, Verweise)"
+    },
+    {
+      "name": "artefakt-oder-archiv",
+      "nur_neu": true,
+      "muster": "^{REPO} (?:artifacts|archiv)/",
+      "ausser": "^{REPO} artifacts/_cache/",
+      "pflicht": [
+        "10_System/Regeln/Dateien ablegen.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Erzeugen eines Artefakts oder dem Ablegen im Belegarchiv das Modul Dateien ablegen lesen"
+    },
+    {
+      "name": "skript-aendern",
+      "muster": "^(?!(?:[a-z]:)?/)(?:00_index/scripts/|.*\\.(?:ps1|py|sh|js|vbs|cmd|bat)$)",
+      "pflicht": [
+        "10_System/Regeln/Bauen und Testen.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Bau oder Aendern eines Skripts das Modul Bauen und Testen lesen"
+    },
+    {
+      "name": "sperre-aendern",
+      "muster": "^(?:00_index/(?:scripts/(?:guard-|sperre|leo-hook|hooks-einrichten|freigeben|pflichtlektuere|fremdinhalt|sicherheitsmail|lib/arbeitsbereich)|gesperrte-pfade|freigegebene-pfade|extern-freigaben)|\\.claude/settings|\\.codex/hooks)",
+      "pflicht": [
+        "10_System/Regeln/Arbeitsbereich und Sperren.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor Arbeit an einer Sperre das Modul Arbeitsbereich und Sperren lesen"
+    },
+    {
+      "name": "ausserhalb-schreiben",
+      "_muster": "alles ausserhalb des Repos; Artefakte und Archiv haben ihre eigene Regel, Temp-Ordner und Arbeitsdateien des Werkzeugs sind frei",
+      "muster": "^(?:[a-z]:)?/",
+      "ausser": "^{REPO} (?:artifacts|archiv)/|/appdata/local/temp/|/side-session-notes/|/\\.claude/plans/|^(?:[a-z]:)?/te?mp/|^/private/(?:tmp|var/folders)/|^/var/folders/|^/dev/",
+      "pflicht": [
+        "10_System/Regeln/Arbeitsbereich und Sperren.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Schreiben ausserhalb des Repos das Modul Arbeitsbereich und Sperren lesen"
+    },
+    {
+      "name": "steuernde-datei",
+      "muster": "^(?:agents\\.md|mein-system\\.md|claude\\.md|gemini\\.md|\\.clinerules|\\.github/copilot|02_skills/|10_system/regeln/)",
+      "pflicht": [
+        "10_System/Regeln/Skills und Harness.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor Arbeit an Skills, Regeln oder Einstiegsdateien das Modul Skills und Harness lesen"
+    },
+    {
+      "name": "kern-datei",
+      "_muster": "die Dateien, die ein Update ersetzt und an denen am ehesten jemand eine eigene Regel eintraegt",
+      "muster": "^(?:agents\\.md|10_system/regeln/|10_system/kern-dateien\\.md)",
+      "pflicht": [
+        "10_System/Regeln/Grundpflege und Updates.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Aendern einer Kern-Datei das Modul Grundpflege und Updates lesen"
+    }
+  ],
+  "werkzeuge": [
+    {
+      "name": "archiv-lesen",
+      "werkzeug": "^(?:Read|Grep|Glob|NotebookRead)$",
+      "pfad": "^{REPO} archiv(?:/|$)",
+      "pflicht": [
+        "10_System/Regeln/Suchen und Werkzeuge.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Gang ins Belegarchiv das Modul Suchen und Werkzeuge lesen"
+    },
+    {
+      "name": "connector",
+      "_werkzeug": "jeder Connector ausser den eingebauten der App (Artifacts, Browser, Sessions, Anzeige)",
+      "werkzeug": "^mcp__(?!claude-artifacts__|ccd_|visualize__|terminal__|scheduled-tasks__|Claude_Browser__|claude-in-chrome__|mcp-registry__|computer-use__|claude-code-remote__|ide__)",
+      "pflicht": [
+        "10_System/Regeln/Fremde Systeme.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor jedem Zugriff auf ein fremdes System das Modul Fremde Systeme lesen"
+    }
+  ],
+  "antwort": [
+    {
+      "name": "ausgehender-text",
+      "_alle": "Anrede in eigener Zeile und Grussformel: So sieht ein Mail- oder Nachrichtenentwurf aus. Solange CLAUDE.md die Voice-Datei importiert, gilt sie als gelesen und die Regel ruht; sie greift, wo jemand den Import gestrichen hat.",
+      "alle": [
+        "(?m)^[\\s>*_`]{0,6}(?:Hallo|Hoi|Guten Tag|Guten Morgen|Gr\u00fcezi|Sehr geehrte[rn]?|Lieber|Liebe|Sal\u00fc|Hi|Hello|Dear|Bonjour|Ch\u00e8re?|Cher|Buongiorno|Gentile|Ciao)\\b[^\\n.:;]{0,60}[,!]?[\\s*_`]*$",
+        "(?mi)^[\\s>*_`]{0,6}(?:(?:beste|liebe|freundliche|viele|herzliche)[rn]?\\s+gr(?:u|\u00fc)(?:ss|\u00df)|mit\\s+(?:freundlichen|besten|lieben)\\s+gr|gruss\\b|lg\\b|(?:best|kind|warm)\\s+regards|cheers\\b|cordialement\\b|meilleures\\s+salutations|(?:cordiali|distinti)\\s+saluti)"
+      ],
+      "pflicht": [
+        "01_Basiskontext/Voice and Style.md"
+      ],
+      "grund": "Ausgabe-Gate, AGENTS.md Abschnitt 2: vor jedem ausgehenden Text die Voice-Datei lesen, auch bei einem Entwurf im Chat"
+    }
+  ]
+}

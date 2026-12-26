@@ -130,6 +130,9 @@ $faelle = @(
     @{ n = "62 git log HEAD-Tilde";                erw = "PASS"; tool = "Bash"; cmd = "git log HEAD~3 --oneline 2>/dev/null" }
     # Vierte Pruefung von 6.0: Datenstrom, Platzhalter, Grep-Filter.
     @{ n = "69 .env ueber ::DATA";                 erw = "DENY"; tool = "Read"; file = ((Join-Path $repo '.env') + '::$DATA') }
+    # Seit 7.0 laesst die Schreibsperre das Kopieren von aussen ins Repo zu; ob die Quelle offen ist, entscheidet diese Sperre.
+    @{ n = "80 cp liest ausserhalb";               erw = "DENY"; tool = "Bash"; cmd = "cp '$(Join-Path $desktop 'bericht.md')' 90_Inbox/bericht.md" }
+    @{ n = "81 Copy-Item liest ausserhalb";        erw = "DENY"; tool = "PowerShell"; cmd = "Copy-Item -Path '$(Join-Path $desktop 'bericht.md')' -Destination 90_Inbox" }
     @{ n = "70 cat .env-Platzhalter";              erw = "DENY"; tool = "Bash"; cmd = "cat .env*" }
     @{ n = "71 Get-Content *.pem";                 erw = "DENY"; tool = "PowerShell"; cmd = "Get-Content .\certs\*.pem" }
     @{ n = "72 Grep mit glob .env";                erw = "DENY"; tool = "Grep"; path = $repo; glob = ".env" }

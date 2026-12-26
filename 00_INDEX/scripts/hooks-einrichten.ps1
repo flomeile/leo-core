@@ -90,7 +90,7 @@ if ($Plattform -eq 'posix' -and -not $Pwsh) {
     if (-not $Pwsh) { "PowerShell 7 (pwsh) nicht gefunden. Auf dem Mac installieren mit dem Installationspaket (.pkg) von Microsoft, Suchbegriff `"Install PowerShell on macOS`"."; exit 2 }
 }
 
-$kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(.*)$'
+$kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|guard-pflichtlektuere|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(.*)$'
 $sperren = $sperrNamen
 # $matcherJe steht seit der vierten Pruefung von 6.0 in lib\arbeitsbereich.ps1 (gemeinsam mit sperre-haerten.ps1), seit
 # 6.1 auch $sperrNamen und $sperrZusatz (Sperren, die zusaetzlich nach dem Werkzeugaufruf, beim Sessionstart und seit
@@ -105,7 +105,7 @@ if ($Quelle -ne 'https://github.com/flomeile/leo-core' -and -not $Heim) { "Abgeb
 # Ein Virenschutz verschob ein Sperr-Skript in die Quarantaene, und der direkte Aufruf sperrte danach jeden
 # Werkzeugaufruf mit einer Meldung ueber einen fehlenden Parameter). Der Verteiler sperrt dann ebenso, sagt aber,
 # welche Datei fehlt und warum wahrscheinlich. Beide Formen werden erkannt; die alte schreibt dieses Skript um.
-$verteilerRx = '00_INDEX[\\/]+scripts[\\/]+leo-hook\.ps1"?\s+-Repo\s+(?:"[^"]*"|\S+)\s+-Skript\s+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt)(.*)$'
+$verteilerRx = '00_INDEX[\\/]+scripts[\\/]+leo-hook\.ps1"?\s+-Repo\s+(?:"[^"]*"|\S+)\s+-Skript\s+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|guard-pflichtlektuere)(.*)$'
 function Get-KernEintrag([string]$cmd) {
     if ($cmd -match $verteilerRx) { return @{ name = $matches[1]; rest = $matches[2] } }
     if ($cmd -match $kernRx) { return @{ name = $matches[1]; rest = $matches[2] } }
@@ -169,6 +169,8 @@ $pflicht = @(
     @{ ereignis = 'PreToolUse'; name = 'guard-finanzen'; rest = ''; timeout = 0; matcher = $matcherJe['guard-finanzen'] }
     # Seit 6.2 der Fremd-Modus, in drei Ereignissen (PreToolUse, PostToolUse, Stop); "onFailure" nur vor dem Aufruf.
     @{ ereignis = 'PreToolUse'; name = 'guard-fremdinhalt'; rest = ''; timeout = 0; matcher = $matcherJe['guard-fremdinhalt'] }
+    # Seit 7.0 die Pflichtlektuere, in zwei Ereignissen (PreToolUse, Stop).
+    @{ ereignis = 'PreToolUse'; name = 'guard-pflichtlektuere'; rest = ''; timeout = 0; matcher = $matcherJe['guard-pflichtlektuere'] }
 )
 foreach ($z in $sperrZusatz) { $pflicht += @{ ereignis = $z.ereignis; name = $z.name; rest = ''; timeout = $z.timeout; matcher = $z.matcher } }
 function Ergaenze-Pflicht($json, [string]$wurzel, [switch]$MitOnFailure) {
@@ -183,7 +185,9 @@ function Ergaenze-Pflicht($json, [string]$wurzel, [switch]$MitOnFailure) {
                 $alt = @($gruppe.hooks)
                 $neu = @($alt | Where-Object { -not ([string]$_.command -match '[\x00-\x1F]' -and [string]$_.command -match ([regex]::Escape($p.name.Substring(1)) + '(\.ps1|"|\s|$)')) })
                 if ($neu.Count -ne $alt.Count) { $gruppe.hooks = $neu; $aenderungen += "$($p.ereignis) / $($p.name): beschaedigten Eintrag entfernt (Steuerzeichen im Befehl)" }
-                foreach ($h in $neu) { $k = Get-KernEintrag ([string]$h.command); if ($k -and $k.name -eq $p.name) { $da = $true } }
+                foreach ($h in $neu) { $k = Get-KernEintrag ([string]$h.command); if ($k -and $k.name -eq $p.name) { $da = $true
+                    # Ein zu knappes Zeitlimit aus einem frueheren Stand wird angehoben, nie gesenkt (seit 7.0).
+                    if ($p.name -like 'guard-*' -and $h.timeout -and $p.timeout -and [int]$h.timeout -lt $p.timeout) { $h.timeout = $p.timeout; $aenderungen += "$($p.ereignis) / $($p.name): Zeitlimit $($p.timeout) Sekunden" } } }
             }
         }
         if ($da) { continue }

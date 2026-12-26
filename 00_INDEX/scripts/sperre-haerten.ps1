@@ -12,8 +12,8 @@
 # Benutzerkontensteuerung oder ein Passwortfenster bestaetigen, das man nicht selbst ausgeloest hat.
 #
 # WAS ES EINRICHTET:
-#   1. Eine Schutzkopie der acht Sperren (seit 6.1 die Finanz-Sperre samt sicherheitsmail.json, seit 6.2 der
-#      Fremd-Modus samt fremdinhalt.json), ihrer gemeinsamen
+#   1. Eine Schutzkopie der neun Sperren (seit 6.1 die Finanz-Sperre samt sicherheitsmail.json, seit 6.2 der
+#      Fremd-Modus samt fremdinhalt.json, seit 7.0 die Pflichtlektuere samt pflichtlektuere.json), ihrer gemeinsamen
 #      Logik, des Verteilers leo-hook.ps1 und der drei Freigabelisten unter <Systemordner>\leo\<Repo-Name>.
 #   2. Eine eigene Datei in <Systemordner>\managed-settings.d (eine bestehende managed-settings.json
 #      der IT bleibt unangetastet) mit:
@@ -288,10 +288,10 @@ try {
         # --- Verwaltete Einstellungen ---------------------------------------------------------------
         $exe = if ($isWindowsHost) { 'powershell -NoProfile -ExecutionPolicy Bypass -File' } else { '"' + (Join-Path $PSHOME 'pwsh') + '" -NoProfile -File' }
         $verteiler = Join-Path (Join-Path (Join-Path $ort.kopie '00_INDEX') 'scripts') 'leo-hook.ps1'
-        $kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(?:\s+-Hook\s+(\w+))?'
+        $kernRx = '00_INDEX[\\/]+scripts[\\/]+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|guard-pflichtlektuere|eingehaengte-repos-aktuell|pruef-frontmatter|version-check)\.ps1"?(?:\s+-Hook\s+(\w+))?'
         # Seit 6.3 starten die Projektdateien die Sperren ueber den Verteiler im Repo (leo-hook.ps1 -Repo ... -Skript <name>);
         # beide Formen gelten als Kern-Hook, sonst fehlten die Sperren in den verwalteten Einstellungen.
-        $verteilerRx = '00_INDEX[\\/]+scripts[\\/]+leo-hook\.ps1"?\s+-Repo\s+(?:"[^"]*"|\S+)\s+-Skript\s+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt)(?:\s+-Hook\s+(\w+))?'
+        $verteilerRx = '00_INDEX[\\/]+scripts[\\/]+leo-hook\.ps1"?\s+-Repo\s+(?:"[^"]*"|\S+)\s+-Skript\s+(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|guard-pflichtlektuere)(?:\s+-Hook\s+(\w+))?'
         $settings = Get-Content -LiteralPath (Join-Path (Join-Path $repo '.claude') 'settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         $hooks = [ordered]@{}
         $fremd = @()
@@ -320,7 +320,7 @@ try {
                     # Seit 6.1 auch fuer die Sperren nach dem Werkzeugaufruf und beim Sessionstart ($sperrZusatz).
                     if ($ereignis.Name -ne 'PreToolUse' -and $sp.Count -gt 0) {
                         $zs = @($sperrZusatz | Where-Object { $_.name -eq $sp[0] -and $_.ereignis -eq $ereignis.Name })
-                        if ($zs.Count -gt 0) { if ($zs[0].matcher) { $g.matcher = $zs[0].matcher } elseif ($g.Contains('matcher')) { $g.Remove('matcher') } }
+                        if ($zs.Count -gt 0) { if ($zs[0].timeout) { foreach ($n in @($neue | Where-Object { [string]$_.command -match ('-Skript ' + $sp[0] + '$') })) { $n.timeout = $zs[0].timeout } }; if ($zs[0].matcher) { $g.matcher = $zs[0].matcher } elseif ($g.Contains('matcher')) { $g.Remove('matcher') } }
                     }
                     $g.hooks = $neue
                     $gruppen += $g

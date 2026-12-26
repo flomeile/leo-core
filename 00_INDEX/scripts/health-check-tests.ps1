@@ -1,7 +1,7 @@
 # health-check-tests.ps1
-# Regressionsreihe fuer zwei Stellen in health-check.ps1 (seit 6.7): der Memory-Ordner des Werkzeugs bei
+# Regressionsreihe fuer drei Stellen in health-check.ps1 (seit 6.7): der Memory-Ordner des Werkzeugs bei
 # Leerzeichen, Punkt oder Umlaut im Repo-Pfad und ohne USERPROFILE (Mac), und das Anlagedatum einer Datei mit
-# Umlaut im Namen. Ausgefuehrt werden die Zeilen aus health-check.ps1 selbst, keine Abschrift. Schreibt nur in
+# Umlaut im Namen, dazu die Kernliste mit den Regelmodulen. Ausgefuehrt werden die Zeilen aus health-check.ps1 selbst, keine Abschrift. Schreibt nur in
 # ein Wegwerf-Repo im Temp-Ordner. ASCII-only: laeuft unter Windows PowerShell 5.1 und PowerShell 7.
 # Aufruf: pwsh -NoProfile -File health-check-tests.ps1 [-Exe powershell]   Exit 0 = alle gruen.
 param([string]$Exe = '')
@@ -55,6 +55,16 @@ try {
     $namen = @($addDates.Keys | ForEach-Object { $_.Normalize() })
     Pruefe 'Datei mit Umlaut im Namen gefunden' ($namen -ccontains $datei) ($namen -join ', ')
 } finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
+
+# --- Jedes Regelmodul gilt als Kern-Datei (seit 7.0): Sonst bliebe eine Aenderung daran unbemerkt -----
+$block3 = [regex]::Match($text, '(?ms)^            \$kernA = @\(\).*?^            \}').Value
+Pruefe 'Zeilen zur Kernliste gefunden' ([bool]$block3) 'nicht gefunden'
+$wurzel = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$kernDateienPfad = Join-Path (Join-Path $wurzel '10_System') 'Kern-Dateien.md'
+$kernA = @(); if ($block3) { . ([scriptblock]::Create($block3)) }
+$module = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $wurzel '10_System') 'Regeln') -Filter '*.md' -File | ForEach-Object { '10_System\Regeln\' + $_.Name })
+$ohne = @($module | Where-Object { $kernA -cnotcontains $_ })
+Pruefe 'jedes Regelmodul steht in der Kernliste' ($module.Count -ge 10 -and -not $ohne.Count) ($ohne -join ', ')
 
 "health-check: $ok bestanden, $fail durchgefallen (PowerShell $($PSVersionTable.PSVersion))"
 if ($fail -gt 0) { exit 1 }

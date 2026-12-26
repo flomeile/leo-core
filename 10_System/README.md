@@ -11,6 +11,7 @@ Dokumentation des KI-Systems selbst. Rolle und Regeln für die Arbeit hier: `AGE
 ## Dateien
 - `Zielsetzung.md` — warum das System existiert (Massstab jeder Entscheidung)
 - `Architektur.md` — Aufbau: Schichten, AGENTS-Mechanik, Index, Aktualität
+- `Regeln\` — die zehn Regelmodule zur Root-`AGENTS.md` (seit 7.0)
 - `Technik.md` — technische Lösungen und Umgebung (Problem/Lösung/Begründung)
 - `Manual.md` — Bedienungsanleitung (Endpunkte, Prompting, Wartung)
 - `Modellwahl.md` — Modellempfehlungen (datiert, per Websuche aktualisierbar)
