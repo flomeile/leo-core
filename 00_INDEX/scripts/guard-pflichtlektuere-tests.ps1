@@ -359,6 +359,12 @@ foreach ($f in @(
 }
 Warte
 Lege (M 'Git'); Lege (M 'Dateien ablegen')
+foreach ($paar in @(@('Bash', "cat `"$R/$(M 'Git')`" `"$R/$(M 'Dateien ablegen')`""), @('Bash', "cat `"$R/$(M 'Git')`" && cat `"$R/$(M 'Dateien ablegen')`""),
+        @('PowerShell', "Get-Content `"$R/$(M 'Git')`"; Get-Content `"$R/$(M 'Dateien ablegen')`""))) {
+    Plane "zwei kleine Dateien in einem Befehl: $($paar[1].Substring(0, 4)), das zweite Modul zaehlt" 'Write' @{ file_path = (P '30_Reise/Lang.md') } @() @((Z $paar[0] (B $paar[1]))) $istFrei 'Dateien ablegen'
+    Plane "zwei kleine Dateien in einem Befehl: $($paar[1].Substring(0, 4)), das erste Modul zaehlt" 'Bash' (B 'git commit -m x -- a.md') @() @((Z $paar[0] (B $paar[1]))) $istFrei 'Git'
+}
+Warte
 # Ein gescheiterter Aufruf hat nichts gelesen, auch wenn sein Ergebnis erst nach einem Hook-Lauf im Verlauf steht
 function ZId([string]$name, $eingabe, [string]$id) { return ([ordered]@{ type = 'assistant'; isSidechain = $false; message = @{ content = @(@{ type = 'tool_use'; id = $id; name = $name; input = $eingabe }) } } | ConvertTo-Json -Compress -Depth 8) }
 function Erg([string]$id, [string]$text) { return ([ordered]@{ type = 'user'; isSidechain = $false; message = @{ content = @(@{ type = 'tool_result'; tool_use_id = $id; is_error = $true; content = $text }) } } | ConvertTo-Json -Compress -Depth 8) }

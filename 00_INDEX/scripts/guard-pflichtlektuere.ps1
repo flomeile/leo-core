@@ -540,7 +540,7 @@ function Add-Lesung($name, $eingabe, $stand, $k, [string]$id = '') {
         $e = Get-Eintrag $stand $rel
         $e.bereiche = @($e.bereiche) + @($bereich)
     } elseif ($name -eq 'Bash' -or $name -eq 'PowerShell') {
-        $les = @(Get-ShellLesungen ([string]$eingabe.command) $name $k)
+        $les = Get-ShellLesungen ([string]$eingabe.command) $name $k   # ohne @( ): Die Funktion gibt schon eine Liste zurueck
         $summe = 0
         foreach ($l in $les) { $datei = Get-Echt $l.rel; if ($datei) { $summe += (Get-Item -LiteralPath $datei).Length } }
         foreach ($l in $les) {
