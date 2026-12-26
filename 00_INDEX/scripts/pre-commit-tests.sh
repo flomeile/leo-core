@@ -30,6 +30,21 @@ printf '# T\n' > k.md; i=0; while [ $i -lt 30 ]; do echo "Zeile $i"; i=$((i+1));
 git mv k.md k2.md; printf '%s\n' "<<<<<<""< HEAD" >> k2.md; git add k2.md; pruefe "Konfliktmarker in umbenannter Datei" nein
 # Bytes, die kein UTF-8 sind (Latin-1), vor dem Schluessel: Unter macOS brach die Pruefung dort ab.
 { printf 'M\374ller\n'; printf '%s\n' "123456789"":AA$z33"; } > l.txt; git add l.txt; pruefe "Schluessel hinter Latin-1" nein
+# Feste Grenze des Grundkontexts (seit 7.0): 200 Byte erlaubt, gezaehlt ueber alle Dateien, die jede Session laedt.
+viel() { i=0; while [ $i -lt "$2" ]; do printf 'abcdefghi\n'; i=$((i+1)); done > "$1"; git add "$1"; }
+mkdir -p 00_INDEX 01_Basiskontext 10_System
+neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=200"; viel AGENTS.md 10; viel "01_Basiskontext/Meine Stimme.md" 9; git commit -qm gk >/dev/null 2>&1
+CLAUDECODE=1; export CLAUDECODE
+viel AGENTS.md 11; pruefe "Grundkontext genau an der Grenze" ja
+viel AGENTS.md 12; pruefe "Grundkontext ueber der Grenze, Claude-Session" nein
+viel "01_Basiskontext/Meine Stimme.md" 12; pruefe "ueber der Grenze durch eine Datei mit Leerzeichen" nein
+viel 01_Basiskontext/README.md 40; pruefe "README im Basiskontext zaehlt nicht" ja
+viel 10_System/Modul.md 90; pruefe "Datei ausserhalb des Grundkontexts zaehlt nicht" ja
+viel AGENTS.md 30; neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=500"; pruefe "Grenze im selben Commit erhoeht" ja
+CLAUDECODE=; viel AGENTS.md 30; neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=200"; pruefe "ausserhalb von Claude nur ein Hinweis" ja
+viel AGENTS.md 60; git commit -qm gross >/dev/null 2>&1; CLAUDECODE=1
+viel AGENTS.md 50; pruefe "ueber der Grenze, aber kleiner als vorher" ja
+unset CLAUDECODE
 cd / && rm -rf "$t"
 echo "pre-commit: $gut bestanden, $schlecht durchgefallen"
 [ $schlecht -eq 0 ]

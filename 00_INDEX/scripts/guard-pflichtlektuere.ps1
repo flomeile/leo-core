@@ -1,0 +1,748 @@
+# guard-pflichtlektuere.ps1
+# Zweck: Haelt eine Handlung an, bis die Datei, die laut Regel vorher gelesen sein muss, in dieser Session GANZ gelesen
+# wurde (seit 7.0): das Regelmodul aus 10_System\Regeln vor der Handlung, die es regelt, und die lokale AGENTS.md vor
+# dem ersten Schreiben in ihren Ordner. Seit 7.0 traegt die Root-AGENTS.md nur noch, was in jeder Antwort wirkt; ohne
+# diese Sperre hinge das Uebrige daran, dass das Modell von selbst nachliest.
+# Regeln: pflichtlektuere.json neben diesem Skript. Laeuft ueber den Verteiler leo-hook.ps1, im Repo und aus der Kopie
+# der Sperren (persoenliche oder verwaltete Einstellungen), und nur im Repo dieses Systems, nie in fremden Projekten.
+#
+# Das ist eine Sorgfaltspflicht, keine Sicherheitsgrenze: Im Zweifel laeuft die Arbeit weiter.
+#   - Eigener Fehler: nur ein Mailversand bleibt gesperrt, alles andere laeuft weiter; der Fehler steht im Protokoll.
+#   - Kein lesbarer Verlauf (Session ohne Transkript, anderes Werkzeug mit eigenem Format): keine Sperre.
+#   - Notausgang: Wurde dieselbe Regel in einer Session schon viermal gesperrt, laesst der fuenfte Versuch durch und
+#     schreibt "notausgang" ins Protokoll; der Health-Check meldet das. Sonst koennte ein Lesen, das diese Sperre nicht
+#     erkennt, die Arbeit ganz anhalten.
+#   - Fehlt eine Pflichtdatei im Repo (Update nicht fertig, Datei umbenannt), gilt ihre Regel als nicht vorhanden.
+#
+# MODUS (pflichtlektuere.json): scharf = sperrt mit Grund und Weg im Sperrtext; test = protokolliert nur; aus = nichts.
+#   Die Umgebungsvariable LEO_PFLICHT_MODUS=scharf hebt test auf scharf an (Testreihe); lockern kann sie nie.
+# Ausgabe nur "deny" (am Ende einer Antwort "block") oder nichts, nie "allow".
+#
+# Was als gelesen zaehlt (Lesestatus voll, teilweise oder nein):
+#   - Read-Aufruf: deckt Zeilen offset bis offset+limit-1 ab (ohne Angabe 1 bis 2000). Ein Aufruf ohne offset und limit
+#     auf eine Datei ueber 100 KB zaehlt nicht (das Lesewerkzeug lehnt ihn ab). Voll erst, wenn alle Zeilen gelesen sind.
+#   - Shell-Befehl: nur echte Lesebefehle. cat, type, Get-Content ohne Begrenzung und ohne Pipe dahinter = voll; head,
+#     tail, sed -n, awk, less, more, Get-Content mit -TotalCount/-Head/-Tail oder ein Lesebefehl mit Pipe = teilweise;
+#     alles andere (git, grep, wc, diff, sed -i, Zuweisung, Umleitung in eine Datei) = kein Lesen.
+#   - Was CLAUDE.md mit @ importiert, steht in jeder Session im Kontext und gilt immer als gelesen.
+#   - Nach einer Verdichtung des Verlaufs (compact_boundary) gilt nur noch das Importierte als gelesen.
+#   - Lesungen in Subagenten zaehlen fuer die Hauptsession nicht. Handlungen eines Subagenten (Eingabe mit agent_id)
+#     werden protokolliert, aber nicht gesperrt: Sein Gelesenes steht nicht im Haupttranskript.
+#
+# Regelarten in pflichtlektuere.json:
+#   ordner     lokale AGENTS.md vor dem ersten Schreiben in ihren Ordner
+#   ziele      Muster auf den geschriebenen Pfad (relativ zum Repo oder absolut), auf Wunsch nur neue Dateien
+#   befehle    Muster auf den Shell-Befehl; mit abschnitt=true je Teilbefehl, damit Text in Anfuehrungszeichen nicht zaehlt
+#   werkzeuge  Muster auf den Werkzeugnamen und wahlweise auf den gelesenen Pfad (Read, Grep, Glob, mcp__)
+#   antwort    Muster auf die Schlussantwort (Stop): haelt sie einmal an, wenn die Pflichtdatei fehlt
+#   In jedem Muster stehen {REPO} fuer den Pfad des Repos und {REPONAME} fuer seinen Ordnernamen.
+#
+# Aufrufe:
+#   als Sperre (PreToolUse und Stop, JSON auf stdin, ueber leo-hook.ps1)
+#   ein Transkript nachspielen (Tests)            ... -Nachspielen <transkript.jsonl>
+#   einen Shell-Befehl klassifizieren (Sollreihe) ... -Klassifiziere <befehl> [-Werkzeug Bash|PowerShell]
+#   alle Transkripte der letzten Tage auswerten   ... -Auswertung [-Tage 28] [-Transkripte <ordner>]
+#   Protokoll auswerten                           ... -Protokoll [-Tage 7]
+# Zustand je Session und Protokoll: <Temp-Ordner>/leo-pflichtlektuere (Schalter -StandDir fuer Tests).
+# PFLICHT nach jeder Aenderung: guard-pflichtlektuere-tests.ps1 unter pwsh und mit -Exe powershell.
+# ASCII-only: laeuft unter Windows PowerShell 5.1 und PowerShell 7 (Windows, macOS, Linux).
+param(
+    [string]$Nachspielen = '',
+    [string]$Klassifiziere = '',
+    [string]$Werkzeug = 'Bash',
+    [switch]$Auswertung,
+    [switch]$Protokoll,
+    [int]$Tage = 0,
+    [string]$Transkripte = '',
+    [string]$Konfig = '',
+    [string]$StandDir = '',
+    [string]$Repo = ''
+)
+
+$ErrorActionPreference = 'Stop'
+if (-not $Repo) { $Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
+$Repo = [IO.Path]::GetFullPath($Repo).TrimEnd('\', '/')
+if (-not $Konfig) { $Konfig = Join-Path $PSScriptRoot 'pflichtlektuere.json' }
+if (-not $StandDir) { $StandDir = Join-Path ([IO.Path]::GetTempPath()) 'leo-pflichtlektuere' }
+$maxNeu = 64MB      # mehr neue Transkriptzeilen liest die Sperre nicht; Session gilt dann als unvollstaendig
+$maxGanz = 100KB    # Read ohne offset und limit auf groessere Dateien lehnt das Lesewerkzeug ab
+$volleVerben = @('cat', 'type', 'get-content', 'gc')
+$teilVerben = @('head', 'tail', 'sed', 'awk', 'less', 'more')
+$maxSperren = 4     # so oft sperrt dieselbe Regel je Session, danach greift der Notausgang
+$istWindows = [IO.Path]::DirectorySeparatorChar -eq [char]92
+$heim = [Environment]::GetFolderPath('UserProfile')
+$rxAbs = '^(?:[a-z]:)?/'
+
+# PowerShell 7 macht aus einem ISO-Zeitstempel in JSON ein DateTime, 5.1 laesst ihn als Text; beides als UTC
+function Get-Zeit($z) {
+    if ($z -is [datetime]) { return $z.ToUniversalTime() }
+    return ([datetime]::Parse([string]$z, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)).ToUniversalTime()
+}
+
+function Get-Wert($a, $b) { if ($null -ne $a -and [string]$a -ne '') { return $a } return $b }
+
+# Platzhalter in den Mustern: Pfad und Ordnername des Repos, klein geschrieben; ein Leerzeichen darf maskiert sein
+function Expand-Muster($m) {
+    if (-not $m) { return $m }
+    $voll = $Repo.Replace('\', '/').ToLowerInvariant()
+    $pfadRx = [regex]::Escape($voll).Replace('\ ', '(?:\\)? ')
+    $nameRx = [regex]::Escape(($voll -split '/')[-1]).Replace('\ ', '(?:\\)? ')
+    return ([string]$m).Replace('{REPONAME}', $nameRx).Replace('{REPO}', $pfadRx)
+}
+
+# Was CLAUDE.md mit @ importiert (Leerzeichen dort mit Backslash maskiert), relativ und klein geschrieben
+function Get-Importe {
+    $d = Join-Path $Repo 'CLAUDE.md'
+    if (-not (Test-Path -LiteralPath $d)) { return @() }
+    return @([IO.File]::ReadAllLines($d) | Where-Object { $_ -match '^@\S' } | ForEach-Object { $_.Substring(1).Trim().Replace('\ ', ' ').Replace('\', '/').ToLowerInvariant() })
+}
+
+function Get-Konfig {
+    $c = Get-Content -LiteralPath $Konfig -Raw -Encoding UTF8 | ConvertFrom-Json
+    $pflicht = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($b in @(@($c.befehle) + @($c.ziele) + @($c.werkzeuge) + @($c.antwort) | Where-Object { $_ })) {
+        foreach ($p in @(@($b.pflicht) + @($b.statt) | Where-Object { $_ })) { [void]$pflicht.Add(($p -replace '\\', '/').ToLowerInvariant()) }
+        foreach ($f in @('muster', 'ausser', 'pfad')) { if ($b.PSObject.Properties[$f]) { $b.$f = Expand-Muster $b.$f } }
+    }
+    return @{ cfg = $c; pflicht = $pflicht; importe = @(Get-Importe); praefix = ($Repo.Replace('\', '/').ToLowerInvariant() + '/') }
+}
+
+# Pfad auf der Platte zu einem klein geschriebenen Repo-Pfad, $null, wenn es ihn nicht gibt. Auf einem Dateisystem, das
+# Gross- und Kleinschreibung unterscheidet (Linux), wird Ebene fuer Ebene gesucht.
+function Get-Echt([string]$rel) {
+    $d = Join-Path $Repo $rel
+    if (Test-Path -LiteralPath $d) { return $d }
+    if ($istWindows) { return $null }
+    $echt = $Repo
+    foreach ($s in ($rel -split '/')) {
+        $e = @(Get-ChildItem -LiteralPath $echt -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $s } | Select-Object -First 1)
+        if (-not $e.Count) { return $null }
+        $echt = $e[0].FullName
+    }
+    return $echt
+}
+
+# Absoluter Pfad oder $null. Versteht C:\.., C:/.., unter Windows auch /c/.., sonst /pfad, dazu ~/.. und relative Pfade zu $basis.
+function Resolve-Pfad([string]$pfad, [string]$basis) {
+    if (-not $pfad) { return $null }
+    $p = $pfad.Trim().Trim('"', "'").Replace('\', '/')
+    if (-not $p -or $p.StartsWith('-') -or $p.StartsWith('$') -or $p -match '[*?<>|]') { return $null }
+    if ($p -match '^~(?:/(.*))?$') { $p = $heim.Replace('\', '/').TrimEnd('/') + '/' + $Matches[1] }
+    if ($istWindows) {
+        if ($p -match '^/([A-Za-z])/(.*)$') { $p = $Matches[1] + ':/' + $Matches[2] }
+        elseif ($p -match '^/([A-Za-z])$') { $p = $Matches[1] + ':/' }
+    }
+    try {
+        if ($p -match '^[A-Za-z]:/') { return [IO.Path]::GetFullPath($p) }
+        if ($p.StartsWith('/')) { if ($istWindows) { return $null }; return [IO.Path]::GetFullPath($p) }
+        if ($p.StartsWith('~')) { return $null }
+        if (-not $basis) { return $null }
+        return [IO.Path]::GetFullPath((Join-Path $basis $p))
+    } catch { return $null }
+}
+
+# Relativer Repo-Pfad, klein geschrieben, oder $null ausserhalb
+function Get-Rel([string]$pfad, $k, [string]$basis = $Repo) {
+    $n = Get-Norm $pfad $k $basis
+    if ($n -and $n -notmatch $rxAbs) { return $n }
+    return $null
+}
+
+# Wie Get-Rel, aber ausserhalb des Repos der absolute Pfad. Ein Arbeitsbaum unter .claude/worktrees gilt als das Repo.
+function Get-Norm([string]$pfad, $k, [string]$basis = $Repo) {
+    $voll = Resolve-Pfad $pfad $basis
+    if (-not $voll) { return $null }
+    $p = $voll.Replace('\', '/').ToLowerInvariant()
+    if ($p.StartsWith($k.praefix)) { return ($p.Substring($k.praefix.Length) -replace '^\.claude/worktrees/[^/]+/', '') }
+    return $p
+}
+
+function Test-Relevant([string]$rel, $k) { return ($rel -and ($rel.EndsWith('/agents.md') -or $k.pflicht.Contains($rel))) }
+
+# Zerlegt einen Shell-Befehl in Abschnitte an && || ; | und Zeilenumbruch, ausserhalb von Anfuehrungszeichen.
+function Split-Abschnitte([string]$cmd) {
+    $teile = New-Object System.Collections.Generic.List[object]
+    $sb = New-Object System.Text.StringBuilder
+    $q = [char]0
+    for ($i = 0; $i -lt $cmd.Length; $i++) {
+        $ch = $cmd[$i]
+        if ($q -ne [char]0) { [void]$sb.Append($ch); if ($ch -eq $q) { $q = [char]0 }; continue }
+        if ($ch -eq '"' -or $ch -eq "'") { $q = $ch; [void]$sb.Append($ch); continue }
+        $zwei = if ($i + 1 -lt $cmd.Length) { $cmd.Substring($i, 2) } else { '' }
+        $sep = $null
+        if ($zwei -eq '&&' -or $zwei -eq '||') { $sep = $zwei; $i++ }
+        elseif ($ch -eq ';' -or $ch -eq "`n") { $sep = [string]$ch }
+        elseif ($ch -eq '|') { $sep = '|' }
+        if ($sep) { $teile.Add(@{ text = $sb.ToString(); nach = $sep }); [void]$sb.Clear(); continue }
+        [void]$sb.Append($ch)
+    }
+    $teile.Add(@{ text = $sb.ToString(); nach = '' })
+    return , $teile
+}
+
+function Get-Token([string]$text) {
+    $erg = New-Object System.Collections.Generic.List[string]
+    foreach ($m in [regex]::Matches($text, '"([^"]*)"|''([^'']*)''|(\S+)')) {
+        if ($m.Groups[1].Success) { $erg.Add($m.Groups[1].Value) }
+        elseif ($m.Groups[2].Success) { $erg.Add($m.Groups[2].Value) }
+        else { $erg.Add($m.Groups[3].Value) }
+    }
+    return , $erg
+}
+
+# Klassifiziert einen Shell-Befehl: Liste von @{ rel; art = 'voll' | 'teilweise' } fuer relevante Dateien.
+function Get-ShellLesungen([string]$cmd, [string]$werkzeug, $k) {
+    $erg = New-Object System.Collections.Generic.List[object]
+    $platz = [string][char]0x1F
+    if ($werkzeug -eq 'Bash') { $cmd = $cmd.Replace('\ ', $platz) }
+    $cwd = $Repo
+    foreach ($a in (Split-Abschnitte $cmd)) {
+        $tok = @(foreach ($t in (Get-Token $a.text)) { $t.Replace($platz, ' ') })
+        $s = 0
+        while ($s -lt $tok.Count -and ($tok[$s] -match '^[A-Za-z_][A-Za-z0-9_]*=' -or $tok[$s] -in @('(', '{', 'then', 'do', 'else'))) { $s++ }
+        if ($s -ge $tok.Count) { continue }
+        $tok = @($tok[$s..($tok.Count - 1)])
+        # Zuweisung an eine Variable ($x = Get-Content ...): Inhalt erscheint nicht in der Ausgabe
+        if ($tok[0].StartsWith('$') -and $tok.Count -gt 1 -and $tok[1] -eq '=') { continue }
+        $verb = $tok[0].ToLowerInvariant()
+        # immer als Liste: ein einzelnes Element wuerde ein if-Ausdruck sonst zu einem Text aufloesen
+        [string[]]$rest = @($tok | Select-Object -Skip 1)
+        if ($verb -in @('cd', 'set-location', 'pushd', 'sl')) {
+            $ziel = @($rest | Where-Object { -not $_.StartsWith('-') })
+            if ($ziel.Count -gt 0) { $cwd = [string](Resolve-Pfad $ziel[0] $cwd) }   # unbekannt (Variable): relative Pfade danach zaehlen nicht
+            continue
+        }
+        $voll = $verb -in $volleVerben
+        $teil = $verb -in $teilVerben
+        if (-not ($voll -or $teil)) { continue }
+        # Umleitung der Ausgabe in eine Datei oder Heredoc: Schreiben, kein Lesen (2> ist nur Fehlerausgabe)
+        if (@($rest | Where-Object { $_ -match '^(1?>>?|<<)' }).Count -gt 0) { continue }
+        if ($verb -eq 'sed' -and @($rest | Where-Object { $_ -match '^-[a-zA-Z]*i' -or $_ -eq '--in-place' }).Count -gt 0) { continue }
+        if ($verb -in @('get-content', 'gc') -and @($rest | Where-Object { $_ -match '^-(totalcount|head|tail|first|last)$' }).Count -gt 0) { $voll = $false; $teil = $true }
+        if ($voll -and $a.nach -eq '|') { $voll = $false; $teil = $true }
+        foreach ($t in $rest) {
+            if ($t.StartsWith('-')) { continue }
+            $rel = Get-Rel $t $k $cwd
+            if (Test-Relevant $rel $k) { $erg.Add(@{ rel = $rel; art = $(if ($voll) { 'voll' } else { 'teilweise' }) }) }
+        }
+    }
+    return , $erg
+}
+
+# Ziele, die ein Shell-Befehl schreibt, kopiert, verschiebt oder loescht (relative Repo-Pfade). Deckt die
+# gaengigen Formen ab: Umleitung > und >>, Set-Content, Add-Content, Out-File, New-Item, Remove-Item, tee,
+# touch, rm, cp, mv, Copy-Item, Move-Item, sed -i. Nicht erkannt: Schreiben aus Python oder anderen Skripten.
+$schreibVerben = @('set-content', 'sc', 'add-content', 'ac', 'out-file', 'new-item', 'ni', 'remove-item', 'ri', 'rm', 'del', 'erase', 'tee', 'tee-object', 'touch')
+$zielVerben = @('cp', 'copy', 'copy-item', 'cpi', 'mv', 'move', 'move-item', 'mi')
+$pfadSchalter = @('-path', '-literalpath', '-filepath', '-destination')
+$ohneWert = @('-force', '-raw', '-nonewline', '-append', '-recurse', '-whatif', '-confirm', '-passthru', '-r', '-f', '-rf', '-fr', '-a', '-n', '-v', '-p')
+function Get-ShellSchreibziele([string]$cmd, [string]$werkzeug, $k) {
+    $erg = New-Object System.Collections.Generic.List[string]
+    $platz = [string][char]0x1F
+    if ($werkzeug -eq 'Bash') { $cmd = $cmd.Replace('\ ', $platz) }
+    $cwd = $Repo
+    foreach ($a in (Split-Abschnitte $cmd)) {
+        $tok = @(foreach ($t in (Get-Token $a.text)) { $t.Replace($platz, ' ') })
+        $s = 0
+        while ($s -lt $tok.Count -and ($tok[$s] -match '^[A-Za-z_][A-Za-z0-9_]*=' -or $tok[$s] -in @('(', '{', 'then', 'do', 'else'))) { $s++ }
+        if ($s -ge $tok.Count) { continue }
+        $tok = @($tok[$s..($tok.Count - 1)])
+        if ($tok[0].StartsWith('$') -and $tok.Count -gt 2 -and $tok[1] -eq '=') { $tok = @($tok[2..($tok.Count - 1)]) }
+        $verb = $tok[0].ToLowerInvariant()
+        [string[]]$rest = @($tok | Select-Object -Skip 1)
+        if ($verb -in @('cd', 'set-location', 'pushd', 'sl')) {
+            $z = @($rest | Where-Object { -not $_.StartsWith('-') })
+            if ($z.Count -gt 0) { $cwd = [string](Resolve-Pfad $z[0] $cwd) }
+            continue
+        }
+        $ziele = New-Object System.Collections.Generic.List[string]
+        # Umleitungen in eine Datei: > ziel, >> ziel, >ziel, 1>ziel, &>ziel (nicht 2>)
+        for ($i = 0; $i -lt $tok.Count; $i++) {
+            if ($tok[$i] -match '^(?:1|&)?>>?$' -and $i + 1 -lt $tok.Count) { $ziele.Add($tok[$i + 1]) }
+            elseif ($tok[$i] -match '^(?:1|&)?>>?(.+)$') { $ziele.Add($Matches[1]) }
+        }
+        $pos = New-Object System.Collections.Generic.List[string]
+        $benannt = New-Object System.Collections.Generic.List[string]
+        for ($i = 0; $i -lt $rest.Count; $i++) {
+            $t = $rest[$i]
+            if ($t -match '^(?:1|&)?>') { $i++; continue }
+            if ($t.StartsWith('-')) {
+                $tl = $t.ToLowerInvariant()
+                if ($tl -in $pfadSchalter -and $i + 1 -lt $rest.Count) { $benannt.Add($rest[$i + 1]); $i++ }
+                elseif (-not ($tl -in $ohneWert) -and $verb -notin @('rm', 'cp', 'mv', 'touch', 'tee', 'sed') -and $i + 1 -lt $rest.Count -and -not $rest[$i + 1].StartsWith('-')) { $i++ }
+                continue
+            }
+            $pos.Add($t)
+        }
+        if ($verb -in $schreibVerben) {
+            if ($benannt.Count) { foreach ($b in $benannt) { $ziele.Add($b) } }
+            elseif ($verb -in @('rm', 'del', 'erase', 'remove-item', 'ri', 'tee', 'tee-object', 'touch')) { foreach ($p in $pos) { $ziele.Add($p) } }
+            elseif ($pos.Count) { $ziele.Add($pos[0]) }
+        } elseif ($verb -in $zielVerben) {
+            if ($benannt.Count) { $ziele.Add($benannt[$benannt.Count - 1]) }
+            elseif ($pos.Count -ge 2) { $ziele.Add($pos[$pos.Count - 1]) }
+        } elseif ($verb -eq 'sed' -and @($rest | Where-Object { $_ -match '^-[a-zA-Z]*i' -or $_ -eq '--in-place' }).Count -gt 0) {
+            for ($i = 1; $i -lt $pos.Count; $i++) { $ziele.Add($pos[$i]) }
+        }
+        foreach ($z in $ziele) {
+            $rel = Get-Norm $z $k $cwd
+            if ($rel -and -not $erg.Contains($rel)) { $erg.Add($rel) }
+        }
+    }
+    return , $erg
+}
+
+# Zustand: lesungen je Pfad mit voll, teil und Bereichen als Text "von-bis" (robust in 5.1 und 7)
+function New-Stand { return @{ offset = [long]0; lesungen = @{}; geprueft = @(); unvollstaendig = $false; kompaktiert = 0; sperren = @{}; verlauf = $false } }
+
+function Get-Eintrag($stand, [string]$rel) {
+    if (-not $stand.lesungen.ContainsKey($rel)) { $stand.lesungen[$rel] = @{ voll = $false; teil = $false; bereiche = @() } }
+    return $stand.lesungen[$rel]
+}
+
+function Add-Lesung($name, $eingabe, $stand, $k) {
+    if ($name -eq 'Read' -or $name -eq 'NotebookRead') {
+        $rel = Get-Rel ([string](Get-Wert $eingabe.file_path $eingabe.notebook_path)) $k
+        if (-not (Test-Relevant $rel $k)) { return }
+        $hatOffset = $null -ne $eingabe.offset; $hatLimit = $null -ne $eingabe.limit
+        if (-not $hatOffset -and -not $hatLimit) {
+            $datei = Get-Echt $rel
+            if ($datei -and (Get-Item -LiteralPath $datei).Length -gt $maxGanz) { return }
+        }
+        $von = if ($hatOffset) { [math]::Max(1, [int]$eingabe.offset) } else { 1 }
+        $anz = if ($hatLimit) { [math]::Max(1, [int]$eingabe.limit) } else { 2000 }
+        $e = Get-Eintrag $stand $rel
+        $e.bereiche = @($e.bereiche) + @(('{0}-{1}' -f $von, ($von + $anz - 1)))
+    } elseif ($name -eq 'Bash' -or $name -eq 'PowerShell') {
+        foreach ($l in (Get-ShellLesungen ([string]$eingabe.command) $name $k)) {
+            $e = Get-Eintrag $stand $l.rel
+            if ($l.art -eq 'voll') { $e.voll = $true } else { $e.teil = $true }
+        }
+    }
+}
+
+function Get-Zeilenzahl([string]$rel) {
+    $datei = Get-Echt $rel
+    if (-not $datei) { return 0 }
+    return [math]::Max(1, @([IO.File]::ReadAllLines($datei)).Count)
+}
+
+# Liefert @{ status = voll|teilweise|nein; bis = hoechste lueckenlos gelesene Zeile }
+function Get-Lesestatus([string]$rel, $stand, $k) {
+    if ($k.importe -contains $rel) { return @{ status = 'voll'; bis = 0 } }
+    if (-not $stand.lesungen.ContainsKey($rel)) { return @{ status = 'nein'; bis = 0 } }
+    $e = $stand.lesungen[$rel]
+    if ($e.voll) { return @{ status = 'voll'; bis = 0 } }
+    $b = @($e.bereiche)
+    if ($b.Count -gt 0) {
+        $paare = @(foreach ($r in $b) { $t = ([string]$r).Split('-'); New-Object psobject -Property @{ von = [int]$t[0]; bis = [int]$t[1] } })
+        $bis = 0
+        foreach ($r in @($paare | Sort-Object von)) {
+            if ($r.von -gt $bis + 1) { break }
+            $bis = [math]::Max($bis, $r.bis)
+        }
+        $zeilen = Get-Zeilenzahl $rel
+        if ($zeilen -gt 0 -and $bis -ge $zeilen) { return @{ status = 'voll'; bis = $bis } }
+        return @{ status = 'teilweise'; bis = $bis }
+    }
+    if ($e.teil) { return @{ status = 'teilweise'; bis = 0 } }
+    return @{ status = 'nein'; bis = 0 }
+}
+
+function Get-KB([string]$rel) {
+    $d = Get-Echt $rel
+    if ($d) { return [math]::Round((Get-Item -LiteralPath $d).Length / 1KB, 1) }
+    return 0
+}
+
+# Pfad in der echten Schreibweise fuer den Sperrtext
+function Get-Anzeige([string]$rel) {
+    $echt = $Repo
+    # Schreibweise wie auf der Platte: Get-Item gibt unter Windows nur die uebergebene (kleine) zurueck
+    foreach ($s in ($rel -split '[\\/]')) {
+        $e = @(Get-ChildItem -LiteralPath $echt -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $s } | Select-Object -First 1)
+        $echt = if ($e.Count) { $e[0].FullName } else { Join-Path $echt $s }
+    }
+    return $echt.Substring($Repo.Length).TrimStart('\', '/')
+}
+
+# Liegt das Ziel in einem eingehaengten Repo (eigener .git-Eintrag unterhalb der Wurzel)? Dort gelten dessen Regeln.
+function Test-Fremdrepo([string]$rel) {
+    $s = @($rel -split '/')
+    for ($i = $s.Count - 1; $i -ge 1; $i--) { if (Get-Echt (($s[0..($i - 1)] -join '/') + '/.git')) { return $true } }
+    return $false
+}
+
+# Urteile fuer einen Werkzeugaufruf. $merkeAlle: im Testmodus und beim Nachspielen wird jeder Ordner nur
+# einmal geurteilt; im scharfen Modus nur ein bestandener, damit ein gesperrter Versuch erneut geprueft wird.
+function Get-OrdnerUrteil([string]$rel, $stand, $k, [bool]$merkeAlle) {
+    $cfg = $k.cfg
+    if (-not $rel -or $rel -match $rxAbs -or -not $cfg.ordner.aktiv) { return $null }
+    $datei = ($rel -split '/')[-1]
+    foreach ($a in @($cfg.ordner.ausnahmen_dateiname)) { if ($datei -ieq $a) { return $null } }
+    $teile = @($rel -split '/')
+    $ordner = $null
+    for ($i = $teile.Count - 1; $i -ge 1; $i--) {
+        $kandidat = ($teile[0..($i - 1)] -join '/')
+        if (Get-Echt ($kandidat + '/agents.md')) { $ordner = $kandidat; break }
+    }
+    if (-not $ordner) { return $null }
+    if ($stand.geprueft -contains $ordner) { return $null }
+    $pflicht = $ordner + '/agents.md'
+    $ls = if ($rel -eq $pflicht) { @{ status = 'voll'; bis = 0 } } else { Get-Lesestatus $pflicht $stand $k }
+    if ($merkeAlle -or $ls.status -eq 'voll') { $stand.geprueft += $ordner }
+    return @{ regel = 'ordner'; ziel = $rel; pflicht = $pflicht; lesestatus = $ls.status; bis = $ls.bis; gelesen = ($ls.status -eq 'voll'); pflicht_kb = (Get-KB $pflicht)
+              grund = 'AGENTS.md, Abschnitt 2: vor dem Aendern von Dateien die lokale AGENTS.md des tiefsten betroffenen Ordners lesen' }
+}
+
+# Teilbefehle fuer Regeln mit abschnitt=true. Bleibt ein Anfuehrungszeichen offen (Apostroph in einem Kommentar),
+# wird zusaetzlich ohne Ruecksicht auf Anfuehrungszeichen geteilt, damit kein Befehl verschluckt wird.
+function Get-Teilbefehle([string]$cmd) {
+    $t = @(foreach ($a in (Split-Abschnitte $cmd)) { $a.text })
+    $letzter = [string]$t[$t.Count - 1]
+    foreach ($z in @('"', "'")) {
+        if ((($letzter.Length - $letzter.Replace($z, '').Length) % 2) -eq 1) { $t += @($cmd -split '&&|\|\||[;|\n]'); break }
+    }
+    # Bloecke und Klammern: foreach (...) { git ... }, $(git ...), ( cd x && git ... ). Texte in Anfuehrungszeichen zaehlen nicht.
+    $ohne = [regex]::Replace($cmd, '"[^"]*"|''[^'']*''', '"Q"')
+    $t += @($ohne -split '&&|\|\||[;|\n{}()]')
+    # Eine Shell in der Shell: bash -c "...", pwsh -Command "...", cmd /c "..."
+    if ($cmd -match '(?i)(?:^|[\s;&|/\\])(?:bash|sh|pwsh|powershell|cmd)(?:\.exe)?["'']?\s[^|;]*?(?:-l?c|-command|/c)\s') {
+        foreach ($m in [regex]::Matches($cmd, '"([^"]*)"|''([^'']*)''')) { $t += @(($m.Groups[1].Value + $m.Groups[2].Value) -split '&&|\|\||[;|\n{}()]') }
+    }
+    return , $t
+}
+
+# Urteile zu einer Regel mit Namen; leer, wenn sie in dieser Session schon bestanden ist
+function Get-RegelUrteil($regel, [string]$ziel, $stand, $k, [bool]$merkeAlle) {
+    $schl = 'regel:' + [string]$regel.name
+    if ($stand.geprueft -contains $schl) { return @() }
+    $urt = @()
+    foreach ($p in @($regel.pflicht)) {
+        $pr = ($p -replace '\\', '/').ToLowerInvariant()
+        # Fehlt die Pflichtdatei (Update nicht fertig, vom Besitzer umbenannt), gibt es nichts zu lesen
+        if (-not (Get-Echt $pr)) { continue }
+        $ls = Get-Lesestatus $pr $stand $k
+        $urt += @{ regel = [string]$regel.name; ziel = $ziel; pflicht = $pr; lesestatus = $ls.status; bis = $ls.bis; gelesen = ($ls.status -eq 'voll'); pflicht_kb = (Get-KB $pr); grund = [string]$regel.grund }
+    }
+    if ($urt.Count -and ($merkeAlle -or -not @($urt | Where-Object { -not $_.gelesen }))) { $stand.geprueft += $schl }
+    return $urt
+}
+
+function Get-ZielUrteile([string]$norm, $stand, $k, [bool]$merkeAlle) {
+    $erg = @()
+    if (-not $norm) { return $erg }
+    foreach ($z in @($k.cfg.ziele | Where-Object { $_ })) {
+        if ($norm -notmatch $z.muster) { continue }
+        if ($z.ausser -and $norm -match $z.ausser) { continue }
+        if ($z.nur_neu) {
+            $da = if ($norm -match $rxAbs) { Test-Path -LiteralPath $norm } else { [bool](Get-Echt $norm) }
+            if ($da) { continue }
+        }
+        if ($norm -notmatch $rxAbs -and (Test-Fremdrepo $norm)) { continue }
+        $erg += @(Get-RegelUrteil $z $norm $stand $k $merkeAlle)
+    }
+    return $erg
+}
+
+function Test-Werkzeugregel($w, [string]$name, $eingabe, $k) {
+    if ($name -notmatch $w.werkzeug) { return $false }
+    if (-not $w.pfad) { return $true }
+    $n = Get-Norm ([string](Get-Wert $eingabe.file_path (Get-Wert $eingabe.path $eingabe.notebook_path))) $k
+    return ($n -and $n -match $w.pfad)
+}
+
+function Get-Urteile($name, $eingabe, $stand, $k, [bool]$merkeAlle = $true) {
+    $erg = @()
+    $cfg = $k.cfg
+    if ($name -in @('Write', 'Edit', 'MultiEdit', 'NotebookEdit')) {
+        $norm = Get-Norm ([string](Get-Wert $eingabe.file_path $eingabe.notebook_path)) $k
+        $u = Get-OrdnerUrteil $norm $stand $k $merkeAlle
+        if ($u) { $erg += $u }
+        $erg += @(Get-ZielUrteile $norm $stand $k $merkeAlle)
+    } elseif ($name -eq 'Bash' -or $name -eq 'PowerShell') {
+        foreach ($rel in (Get-ShellSchreibziele ([string]$eingabe.command) $name $k)) {
+            $u = Get-OrdnerUrteil $rel $stand $k $merkeAlle
+            if ($u) { $u.werkzeugweg = 'shell'; $erg += $u }
+            $erg += @(Get-ZielUrteile $rel $stand $k $merkeAlle)
+        }
+        $cmd = ([string]$eingabe.command)
+        $teile = $null
+        foreach ($b in @($cfg.befehle)) {
+            if ($b.abschnitt) {
+                if ($null -eq $teile) { $teile = Get-Teilbefehle $cmd }
+                $trifft = @($teile | Where-Object { $_ -match $b.muster -and -not ($b.ausser -and $_ -match $b.ausser) }).Count -gt 0
+            } else { $trifft = ($cmd -match $b.muster) -and -not ($b.ausser -and $cmd -match $b.ausser) }
+            if ($trifft) { $erg += @(Get-RegelUrteil $b ([string]$b.name) $stand $k $merkeAlle) }
+        }
+    }
+    foreach ($w in @($cfg.werkzeuge | Where-Object { $_ })) {
+        if (Test-Werkzeugregel $w $name $eingabe $k) { $erg += @(Get-RegelUrteil $w $name $stand $k $merkeAlle) }
+    }
+    return $erg
+}
+
+# Ereignisse des Hauptverlaufs in Reihenfolge: tool_use-Bloecke und Kompaktierungsgrenzen.
+function Get-Ereignisse($zeilen) {
+    $script:verlaufErkannt = $false
+    $liste = New-Object System.Collections.Generic.List[object]
+    foreach ($zeile in $zeilen) {
+        if (-not $zeile) { continue }
+        if (-not $script:verlaufErkannt -and $zeile -match '"type":"(?:user|assistant|system)"') { $script:verlaufErkannt = $true }
+        if ($zeile.IndexOf('"compact_boundary"') -ge 0 -and $zeile.IndexOf('"type":"system"') -ge 0) { $liste.Add(@{ kompakt = $true }); continue }
+        if ($zeile.IndexOf('"tool_use"') -lt 0 -or $zeile.IndexOf('"type":"assistant"') -lt 0) { continue }
+        if ($zeile.IndexOf('"isSidechain":true') -ge 0) { continue }
+        try { $o = $zeile | ConvertFrom-Json } catch { continue }
+        foreach ($c in @($o.message.content)) {
+            if ($c -and $c.type -eq 'tool_use') { $liste.Add($c) }
+        }
+    }
+    return , $liste
+}
+
+function Reset-Kompakt($stand) { $stand.lesungen = @{}; $stand.geprueft = @(); $stand.kompaktiert = [int]$stand.kompaktiert + 1 }
+
+function Invoke-Nachspielen([string]$pfad, $k) {
+    $stand = New-Stand
+    $urteile = New-Object System.Collections.Generic.List[object]
+    foreach ($c in (Get-Ereignisse ([IO.File]::ReadLines($pfad, [Text.Encoding]::UTF8)))) {
+        if ($c -is [hashtable] -and $c.kompakt) { Reset-Kompakt $stand; continue }
+        foreach ($u in (Get-Urteile $c.name $c.input $stand $k $true)) { $urteile.Add($u) }
+        Add-Lesung $c.name $c.input $stand $k
+    }
+    return , $urteile
+}
+
+function Save-Stand($stand, [string]$pfad) {
+    $les = @(foreach ($key in $stand.lesungen.Keys) { $e = $stand.lesungen[$key]; [ordered]@{ rel = $key; voll = [bool]$e.voll; teil = [bool]$e.teil; bereiche = @($e.bereiche) } })
+    $o = [ordered]@{ offset = $stand.offset; lesungen = $les; geprueft = @($stand.geprueft); unvollstaendig = [bool]$stand.unvollstaendig; kompaktiert = [int]$stand.kompaktiert
+                    sperren = @(foreach ($key in $stand.sperren.Keys) { [ordered]@{ regel = $key; anzahl = [int]$stand.sperren[$key] } }); verlauf = [bool]$stand.verlauf }
+    # Erst daneben schreiben, dann ersetzen: Parallele Aufrufe derselben Session laesen sonst eine halbe Datei
+    $neu = $pfad + '.' + $PID
+    [IO.File]::WriteAllText($neu, ($o | ConvertTo-Json -Compress -Depth 6), (New-Object Text.UTF8Encoding($false)))
+    try { Move-Item -LiteralPath $neu -Destination $pfad -Force } catch { Remove-Item -LiteralPath $neu -Force -ErrorAction SilentlyContinue }
+}
+
+function Read-Stand([string]$pfad) {
+    $stand = New-Stand
+    if (-not (Test-Path -LiteralPath $pfad)) { return $stand }
+    # Eine unlesbare Standdatei (paralleler Aufruf) kostet nur ein neues Lesen des Verlaufs
+    try { $alt = Get-Content -LiteralPath $pfad -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $stand }
+    if (-not $alt) { return $stand }
+    $stand.offset = [long]$alt.offset
+    foreach ($e in @($alt.lesungen)) { if ($e -and $e.rel) { $stand.lesungen[[string]$e.rel] = @{ voll = [bool]$e.voll; teil = [bool]$e.teil; bereiche = @($e.bereiche | Where-Object { $_ }) } } }
+    $stand.geprueft = @($alt.geprueft | Where-Object { $_ })
+    $stand.unvollstaendig = [bool]$alt.unvollstaendig
+    $stand.kompaktiert = [int]$alt.kompaktiert
+    foreach ($e in @($alt.sperren)) { if ($e -and $e.regel) { $stand.sperren[[string]$e.regel] = [int]$e.anzahl } }
+    $stand.verlauf = [bool]$alt.verlauf
+    return $stand
+}
+
+function Write-Protokoll([string[]]$zeilen) {
+    if (-not (Test-Path -LiteralPath $StandDir)) { New-Item -ItemType Directory -Path $StandDir | Out-Null }
+    $log = Join-Path $StandDir 'protokoll.jsonl'
+    if ((Test-Path -LiteralPath $log) -and (Get-Item -LiteralPath $log).Length -gt 5MB) { try { Move-Item -LiteralPath $log -Destination ($log + '.alt') -Force } catch { } }
+    # Mehrere Hooks schreiben gleichzeitig: ein paar kurze Wiederholungen statt einer verlorenen Zeile
+    $daten = (New-Object Text.UTF8Encoding($false)).GetBytes((($zeilen -join "`n") + "`n"))
+    for ($i = 0; $i -lt 40; $i++) {
+        try {
+            $f = [IO.File]::Open($log, 'Append', 'Write', 'Read')
+            try { $f.Write($daten, 0, $daten.Length) } finally { $f.Dispose() }
+            return
+        } catch [IO.IOException] { Start-Sleep -Milliseconds 25 }
+    }
+}
+
+function Write-Deny([string]$reason) {
+    @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = $reason } } | ConvertTo-Json -Depth 5 -Compress
+}
+
+# Weitere fehlende Pflichtdateien im selben Sperrtext, damit sie in einem Zug gelesen werden
+function Get-Weitere($sperre) {
+    $rest = @($sperre | Select-Object -Skip 1 | Where-Object { $_.pflicht -ne $sperre[0].pflicht } | ForEach-Object { "'" + (Get-Anzeige $_.pflicht) + "'" } | Select-Object -Unique)
+    if (-not $rest.Count) { return '' }
+    return ' Dazu fehlen fuer denselben Aufruf, bitte im selben Zug mitlesen: ' + ($rest -join ', ') + '.'
+}
+
+function Get-Sperrtext($u) {
+    $anz = Get-Anzeige $u.pflicht
+    $zeilen = Get-Zeilenzahl $u.pflicht
+    $weg = if ($u.pflicht_kb -gt 100 -or $zeilen -gt 2000) { " Die Datei hat $zeilen Zeilen ($($u.pflicht_kb) KB): in Teilen mit offset und limit lesen, bis alle Zeilen abgedeckt sind." } else { " Die Datei hat $zeilen Zeilen ($($u.pflicht_kb) KB): einmal ganz lesen." }
+    $stand = switch ($u.lesestatus) { 'teilweise' { if ($u.bis -gt 0) { " Bisher lueckenlos gelesen bis Zeile $($u.bis)." } else { ' Bisher nur ein Ausschnitt gelesen (head, tail, sed -n oder Pipe).' } } default { '' } }
+    $was = if ($u.regel -eq 'ordner') { "Vor dem ersten Schreiben in diesen Ordner ($($u.ziel)) zuerst '$anz' ganz lesen." } else { "Vor dem ersten Gebrauch ($($u.regel)) in dieser Session zuerst '$anz' ganz lesen." }
+    return "Pflichtlektuere fehlt: $was$stand$weg Danach denselben Aufruf wiederholen. Grund: $($u.grund). Nach einer Kompaktierung des Verlaufs gilt das frueher Gelesene nicht mehr. Durchgesetzt von guard-pflichtlektuere.ps1; kein Umweg, nur lesen."
+}
+
+$hookBetrieb = -not ($Nachspielen -or $Klassifiziere -or $Auswertung -or $Protokoll)
+$roh = ''
+$modus = 'test'
+try {
+    $k = Get-Konfig
+
+    if ($Klassifiziere) { foreach ($l in (Get-ShellLesungen $Klassifiziere $Werkzeug $k)) { $l | ConvertTo-Json -Compress }; exit 0 }
+    if ($Nachspielen) { foreach ($u in (Invoke-Nachspielen $Nachspielen $k)) { $u | ConvertTo-Json -Compress }; exit 0 }
+
+    if ($Auswertung) {
+        if (-not $Transkripte) { $Transkripte = Join-Path (Join-Path (Join-Path $heim '.claude') 'projects') ($Repo -replace '[^A-Za-z0-9]', '-') }
+        if ($Tage -le 0) { $Tage = 28 }
+        $grenze = (Get-Date).AddDays(-$Tage)
+        $dateien = @(Get-ChildItem -LiteralPath $Transkripte -Filter '*.jsonl' -File | Where-Object { $_.LastWriteTime -gt $grenze })
+        $je = @{}; $kbNein = 0.0; $kbTeil = 0.0; $fehler = 0
+        foreach ($d in $dateien) {
+            try { $us = Invoke-Nachspielen $d.FullName $k } catch { $fehler++; continue }
+            foreach ($u in $us) {
+                $schluessel = if ($u.regel -eq 'ordner') { 'ordner: ' + $u.pflicht.Substring(0, $u.pflicht.Length - 10) } else { $u.regel }
+                if (-not $je.ContainsKey($schluessel)) { $je[$schluessel] = @(0, 0, 0) }
+                $je[$schluessel][0]++
+                if ($u.lesestatus -eq 'voll') { $je[$schluessel][1]++ }
+                elseif ($u.lesestatus -eq 'teilweise') { $je[$schluessel][2]++; $kbTeil += $u.pflicht_kb }
+                else { $kbNein += $u.pflicht_kb }
+            }
+        }
+        "Transkripte: $($dateien.Count) (letzte $Tage Tage, $Transkripte), nicht lesbar: $fehler"
+        $o = @($je.Keys | Where-Object { $_ -like 'ordner: *' })
+        $oa = ($o | ForEach-Object { $je[$_][0] } | Measure-Object -Sum).Sum
+        $ob = ($o | ForEach-Object { $je[$_][1] } | Measure-Object -Sum).Sum
+        $ot = ($o | ForEach-Object { $je[$_][2] } | Measure-Object -Sum).Sum
+        if ($oa) { "Ordner: lokale AGENTS.md vor dem ersten Schreiben voll gelesen: $ob von $oa ({0:P0}), teilweise: $ot" -f ($ob / $oa) }
+        foreach ($s in ($o | Sort-Object { - $je[$_][0] })) { "  {0}: voll {1}, teilweise {2}, von {3}" -f $s.Substring(8), $je[$s][1], $je[$s][2], $je[$s][0] }
+        foreach ($s in ($je.Keys | Where-Object { $_ -notlike 'ordner: *' } | Sort-Object)) { "{0}: Pflichtlektuere vorher voll gelesen: {1} von {2}, teilweise: {3}" -f $s, $je[$s][1], $je[$s][0], $je[$s][2] }
+        "Erzwungenes Nachlesen haette gekostet (M5 netto): {0:0} KB bei nicht gelesenen, {1:0} KB bei teilweise gelesenen Pflichtdateien" -f $kbNein, $kbTeil
+        exit 0
+    }
+
+    if ($Protokoll) {
+        if ($Tage -le 0) { $Tage = 7 }
+        $log = Join-Path $StandDir 'protokoll.jsonl'
+        if (-not (Test-Path -LiteralPath $log)) { "Kein Protokoll unter $log."; exit 0 }
+        $grenze = (Get-Date).ToUniversalTime().AddDays(-$Tage)
+        $zeilen = @(Get-Content -LiteralPath $log -Encoding UTF8 | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } |
+            Where-Object { $_ -and (Get-Zeit $_.zeit) -ge $grenze -and (-not $_.repo -or [string]$_.repo -eq $Repo) })
+        $fehlerZ = @($zeilen | Where-Object { $_.fehler })
+        $zeilen = @($zeilen | Where-Object { -not $_.fehler })
+        $alle = $zeilen.Count
+        $zeilen = @($zeilen | Where-Object { -not $_.unvollstaendig })
+        "Protokoll $log ($Repo), letzte $Tage Tage: $($zeilen.Count) Urteile, $(@($zeilen | ForEach-Object { $_.session } | Select-Object -Unique).Count) Sessions; nicht gewertet (Session unvollstaendig gelesen): $($alle - $zeilen.Count); eigene Fehler der Sperre: $($fehlerZ.Count)"
+        foreach ($kopf in @($false, $true)) {
+            $teilmenge = @($zeilen | Where-Object { [bool]$_.kopflos -eq $kopf })
+            if (-not $teilmenge.Count) { continue }
+            "  {0}:" -f $(if ($kopf) { 'Kopflose Routinen' } else { 'Sessions' })
+            foreach ($g in ($teilmenge | Group-Object regel)) {
+                $ok = @($g.Group | Where-Object { $_.gelesen }).Count
+                $teil = @($g.Group | Where-Object { $_.lesestatus -eq 'teilweise' }).Count
+                $gesperrt = @($g.Group | Where-Object { $_.gesperrt }).Count
+                "    {0}: voll gelesen {1} von {2}, teilweise {3}, nicht gelesen {4}, davon gesperrt {5}" -f $g.Name, $ok, $g.Count, $teil, ($g.Count - $ok), $gesperrt
+            }
+        }
+        $not = @($zeilen | Where-Object { $_.notausgang }).Count
+        if ($not) { "  Notausgang: $not Handlung(en) nach $maxSperren Sperren durchgelassen; die Sperre hat das Lesen nicht erkannt." }
+        $dauer = @($zeilen | ForEach-Object { [double]$_.dauer_ms } | Sort-Object)
+        if ($dauer.Count) { "  Laufzeit je Aufruf: Median {0:0} ms, Maximum {1:0} ms" -f $dauer[[int][math]::Floor($dauer.Count / 2)], $dauer[-1] }
+        exit 0
+    }
+
+    # Sperr-Betrieb
+    $uhr = [Diagnostics.Stopwatch]::StartNew()
+    $modus = [string]$k.cfg.modus
+    if ($modus -eq 'test' -and $env:LEO_PFLICHT_MODUS -eq 'scharf') { $modus = 'scharf' }
+    if ($modus -ne 'test' -and $modus -ne 'scharf') { exit 0 }
+    $roh = (New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding($false)))).ReadToEnd()
+    $ein = $roh | ConvertFrom-Json
+    $tp = [string]$ein.transcript_path
+    $sid = [string]$ein.session_id
+    if (-not $sid) { exit 0 }
+    $name = [string]$ein.tool_name
+    $istStop = ([string]$ein.hook_event_name -eq 'Stop')
+    $text = ''
+    if ($istStop) {
+        # Nur eine Schlussantwort, auf die eine Antwortregel passt, und nie ein zweites Mal hintereinander
+        if ([bool]$ein.stop_hook_active) { exit 0 }
+        $text = [string]$ein.last_assistant_message
+        $antwortRegeln = @($k.cfg.antwort | Where-Object { $_ -and $text -and -not @($_.alle | Where-Object { $text -notmatch $_ }).Count })
+        if (-not $antwortRegeln.Count) { exit 0 }
+        $name = 'Stop'
+    } elseif ($name -notin @('Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell')) {
+        # Read, Grep, Glob, mcp__: ohne passende Regel sofort weiter, das Transkript bleibt ungelesen
+        if (-not @($k.cfg.werkzeuge | Where-Object { $_ -and (Test-Werkzeugregel $_ $name $ein.tool_input $k) }).Count) { exit 0 }
+    }
+    $subagent = [bool]($ein.agent_id)
+
+    if (-not (Test-Path -LiteralPath $StandDir)) { New-Item -ItemType Directory -Path $StandDir | Out-Null }
+    # Eigener Stand je Kopie der Sperre: Im Repo laufen der Eintrag des Projekts und der des Profils nebeneinander
+    $sha = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($PSScriptRoot + '|' + $Repo))
+    $standPfad = Join-Path $StandDir (($sid -replace '[^A-Za-z0-9-]', '') + '-' + [BitConverter]::ToString($sha, 0, 4).Replace('-', '').ToLowerInvariant() + '.json')
+    if (-not (Test-Path -LiteralPath $standPfad)) {
+        $grenze = (Get-Date).AddDays(-14)
+        Get-ChildItem -LiteralPath $StandDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $grenze } | Remove-Item -Force -ErrorAction SilentlyContinue
+    }
+    $stand = Read-Stand $standPfad
+
+    # Neue Transkriptzeilen seit dem letzten Lesestand, nur bis zum letzten vollstaendigen Zeilenende
+    if ($tp -and (Test-Path -LiteralPath $tp)) {
+        $fs = [IO.File]::Open($tp, 'Open', 'Read', 'ReadWrite')
+        try {
+            if ($fs.Length -lt $stand.offset) { $stand = New-Stand }
+            if (($fs.Length - $stand.offset) -gt $maxNeu) { $stand.unvollstaendig = $true; $stand.offset = $fs.Length }
+            $laenge = [int]($fs.Length - $stand.offset)
+            $puffer = New-Object byte[] $laenge
+            [void]$fs.Seek($stand.offset, 'Begin')
+            $gel = 0
+            while ($gel -lt $laenge) { $n = $fs.Read($puffer, $gel, $laenge - $gel); if ($n -le 0) { break }; $gel += $n }
+        } finally { $fs.Dispose() }
+        $ende = [Array]::LastIndexOf($puffer, [byte]10)
+        if ($ende -ge 0) {
+            $text = [Text.Encoding]::UTF8.GetString($puffer, 0, $ende + 1)
+            $stand.offset = $stand.offset + $ende + 1
+            $ereignisse = Get-Ereignisse ($text -split "`n")
+            if ($script:verlaufErkannt) { $stand.verlauf = $true }
+            foreach ($c in $ereignisse) {
+                if ($c -is [hashtable] -and $c.kompakt) { Reset-Kompakt $stand; continue }
+                Add-Lesung $c.name $c.input $stand $k
+            }
+        }
+    }
+
+    # Ohne lesbaren Verlauf kann das Modell nicht belegen, dass es gelesen hat: dann nur protokollieren
+    $scharf = ($modus -eq 'scharf') -and -not $subagent -and -not $stand.unvollstaendig -and $stand.verlauf
+    $urteile = if ($istStop) { @(foreach ($r in $antwortRegeln) { if (-not @($r.statt | Where-Object { $_ -and (Get-Lesestatus $_.ToLowerInvariant() $stand $k).status -eq 'voll' }).Count) { Get-RegelUrteil $r 'antwort' $stand $k (-not $scharf) } }) } else { @(Get-Urteile $name $ein.tool_input $stand $k (-not $scharf)) }
+    $urteile = @($urteile | Where-Object { $_ })
+    $sperre = @($urteile | Where-Object { -not $_.gelesen })
+    if ($scharf -and $sperre.Count) {
+        foreach ($u in $sperre) {
+            $schl = $u.regel + '|' + $u.pflicht
+            if ([int]$stand.sperren[$schl] -ge $maxSperren) { $u.notausgang = $true } else { $stand.sperren[$schl] = [int]$stand.sperren[$schl] + 1 }
+        }
+        $sperre = @($sperre | Where-Object { -not $_.notausgang })
+    }
+    Save-Stand $stand $standPfad
+
+    if ($urteile.Count -gt 0) {
+        $kopflos = ($env:LEO_KOPFLOS -eq '1')
+        $zeit = (Get-Date).ToUniversalTime().ToString('o')
+        $ms = [math]::Round($uhr.Elapsed.TotalMilliseconds)
+        $zeilen = @(foreach ($u in $urteile) {
+            ([ordered]@{ zeit = $zeit; repo = $Repo; session = $sid; modus = $modus; subagent = $subagent; kopflos = $kopflos; werkzeug = $name
+                         regel = $u.regel; ziel = $u.ziel; pflicht = $u.pflicht; lesestatus = $u.lesestatus; gelesen = [bool]$u.gelesen
+                         gesperrt = ($scharf -and -not $u.gelesen -and -not $u.notausgang); notausgang = [bool]$u.notausgang; pflicht_kb = $u.pflicht_kb; unvollstaendig = [bool]$stand.unvollstaendig
+                         kompaktiert = [int]$stand.kompaktiert; dauer_ms = $ms }) | ConvertTo-Json -Compress })
+        Write-Protokoll $zeilen
+    }
+    if ($scharf -and $sperre.Count -gt 0) {
+        $grundText = (Get-Sperrtext $sperre[0]) + (Get-Weitere $sperre)
+        if ($istStop) {
+            $grundText = $grundText.Replace('Danach denselben Aufruf wiederholen.', 'Danach die ganze Antwort nach dieser Datei ueberarbeitet neu schreiben, vollstaendig, ohne die Sperre zu erwaehnen.')
+            @{ decision = 'block'; reason = $grundText } | ConvertTo-Json -Depth 5 -Compress
+        } else { Write-Deny $grundText }
+    }
+    exit 0
+} catch {
+    $fehler = $_
+    if ($env:LEO_HOOK_DEBUG) { [Console]::Error.WriteLine("FEHLER Zeile $($fehler.InvocationInfo.ScriptLineNumber): $($fehler.Exception.Message)") }
+    if ($hookBetrieb) {
+        try { Write-Protokoll @(([ordered]@{ zeit = (Get-Date).ToUniversalTime().ToString('o'); repo = $Repo; fehler = [string]$fehler.Exception.Message; zeile = $fehler.InvocationInfo.ScriptLineNumber }) | ConvertTo-Json -Compress) } catch { }
+        # im scharfen Modus sperrt ein eigener Fehler den Mailversand, alles andere laeuft weiter
+        if ($modus -eq 'scharf' -and $roh -match 'gmail-senden') { Write-Deny 'Pflichtlektuere-Sperre konnte nicht pruefen (eigener Fehler, protokolliert); der Mailversand bleibt deshalb gesperrt. Der Person melden; Fehlersuche mit LEO_HOOK_DEBUG=1.' }
+    }
+    exit 0
+}

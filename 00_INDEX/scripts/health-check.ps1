@@ -904,7 +904,7 @@ if (-not (Test-Path $guardSkript)) {
         $ohne = @()
         foreach ($g in @($hcJson.hooks.PreToolUse)) {
             foreach ($h in @($g.hooks)) {
-                if ([string]$h.command -match '(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt)(\.ps1|"|\s|$)' -and [string]$h.onFailure -ne 'block') { $ohne += $matches[1] }
+                if ([string]$h.command -match '(guard-read|guard-workspace|guard-git|guard-mail|guard-fremdsysteme|guard-extern|guard-finanzen|guard-fremdinhalt|guard-pflichtlektuere)(\.ps1|"|\s|$)' -and [string]$h.onFailure -ne 'block') { $ohne += $matches[1] }
             }
         }
         if ($ohne.Count -gt 0) {
@@ -996,6 +996,35 @@ if (-not (Test-Path $guardSkript)) {
         } else {
             Add-Check "OK" $cat "Eingehaengt: guard-fremdinhalt.ps1 (vor und nach dem Werkzeugaufruf und am Ende jeder Antwort, modus scharf)."
         }
+    }
+    # Seit 7.0: die Pflichtlektuere (AGENTS.md, Tabelle der Regelmodule), vor dem Aufruf und am Ende jeder Antwort. Ohne
+    # sie haengt es am Modell, ob es das Regelmodul vor der Handlung liest.
+    $pflichtSkript = Join-Path $repo "00_INDEX\scripts\guard-pflichtlektuere.ps1"
+    if (-not (Test-Path $pflichtSkript)) {
+        Add-Check "FAIL" $cat "guard-pflichtlektuere.ps1 fehlt. Ob das Regelmodul vor einer Handlung gelesen wird, prueft dann niemand. Datei aus der Zielversion holen (Skill leo-mechanik-update)."
+    } elseif (-not (Test-Path (Join-Path $repo "00_INDEX\scripts\pflichtlektuere.json"))) {
+        Add-Check "FAIL" $cat "pflichtlektuere.json fehlt neben guard-pflichtlektuere.ps1. Ohne sie laesst die Pflichtlektuere alles durch. Datei aus der Zielversion holen (Skill leo-mechanik-update)."
+    } else {
+        $fehlendeEreignisse = @()
+        try {
+            $fj = $guardSettingsText | ConvertFrom-Json
+            foreach ($ev in @('PreToolUse', 'Stop')) {
+                $treffer = @(@($fj.hooks.$ev) | ForEach-Object { @($_.hooks) } | Where-Object { [string]$_.command -match 'guard-pflichtlektuere(\.ps1|"|\s|$)' })
+                if ($treffer.Count -eq 0) { $fehlendeEreignisse += $ev }
+            }
+        } catch { $fehlendeEreignisse = @('PreToolUse', 'Stop') }
+        $pmodus = ''
+        try { $pmodus = [string]((Get-Content -LiteralPath (Join-Path $repo "00_INDEX\scripts\pflichtlektuere.json") -Raw -Encoding UTF8 | ConvertFrom-Json).modus) } catch { }
+        if ($fehlendeEreignisse.Count -gt 0) {
+            Add-Check $(if ($fehlendeEreignisse -contains 'PreToolUse') { "FAIL" } else { "WARN" }) $cat (".claude\settings.json haengt guard-pflichtlektuere.ps1 nicht fuer " + ($fehlendeEreignisse -join ' und ') + " ein: Ob ein Regelmodul vor der Handlung gelesen wird, haengt dann am Modell. Einrichten mit 00_INDEX\scripts\hooks-einrichten.ps1 (der Agent darf es selbst ausfuehren).")
+        } elseif ($pmodus -ne 'scharf') {
+            Add-Check "WARN" $cat ("Pflichtlektuere eingehaengt, aber modus steht auf '" + $pmodus + "' (00_INDEX\scripts\pflichtlektuere.json): Sie haelt nichts an.")
+        } else {
+            Add-Check "OK" $cat "Eingehaengt: guard-pflichtlektuere.ps1 (vor dem Werkzeugaufruf und am Ende jeder Antwort, modus scharf)."
+        }
+        # Notausgang: Nach vier Sperren derselben Regel laesst die Pflichtlektuere durch. Kommt das vor, erkennt sie ein Lesen nicht.
+        $notZeile = @(& $pflichtSkript -Protokoll -Tage 7 -Repo $repo 2>$null | Where-Object { [string]$_ -match 'Notausgang: (\d+)' })
+        if ($notZeile.Count) { Add-Check "WARN" $cat ("Pflichtlektuere:" + [string]$notZeile[0] + " Letzte 7 Tage; Einzelheiten: guard-pflichtlektuere.ps1 -Protokoll.") }
     }
     # Seit 6.0: Verlangt die Organisation eine Firmenschicht (LEO_FIRMENSCHICHT aus ihrer zentralen
     # Richtlinie), muss sie eingehaengt sein (AGENTS.md Abschnitt 16).
@@ -1106,6 +1135,41 @@ Write-Output "Portabilitaets-Checks erledigt."
 # Richtig ist: Inhalt mit Dauerwert in die zustaendige Repo-Datei migrieren,
 # danach die Memory-Datei loeschen. Diese Pruefung meldet deshalb jeden
 # Fuellstand groesser 0 als Handlungsbedarf.
+$cat = "Regelmodule"
+# Seit 7.0: AGENTS.md traegt, was in jeder Antwort wirkt; was eine bestimmte Handlung regelt, steht in einem Modul unter
+# 10_System\Regeln. Ein Modul ohne Zeile in der Tabelle liest niemand, eine Zeile ohne Modul schickt ins Leere.
+$modulOrdner = Join-Path (Join-Path $repo "10_System") "Regeln"
+$kernText = [IO.File]::ReadAllText((Join-Path $repo "AGENTS.md")).Replace("`r`n", "`n")
+$module = @(Get-ChildItem -LiteralPath $modulOrdner -Filter '*.md' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'README.md' })
+$ohneVerweis = @($module | Where-Object { -not $kernText.Contains('10_System\Regeln\' + $_.Name) } | ForEach-Object { $_.Name })
+$insLeere = @([regex]::Matches($kernText, '10_System\\Regeln\\([^`\\*]+\.md)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique | Where-Object { -not (Test-Path -LiteralPath (Join-Path $modulOrdner $_)) })
+if (-not $module.Count -and -not $insLeere.Count) {
+    Add-Check "WARN" $cat "Kein Regelmodul unter 10_System\Regeln und keine Tabelle dazu in AGENTS.md. Das Update auf 7.0 ist nicht zu Ende (Skill leo-mechanik-update)."
+} elseif ($ohneVerweis.Count -or $insLeere.Count) {
+    Add-Check "FAIL" $cat "Regelmodule und Tabelle in AGENTS.md passen nicht zusammen. Modul ohne Verweis: $($ohneVerweis -join ', '); Verweis ohne Modul: $($insLeere -join ', '). Eine Regel ohne Verweis liest niemand."
+} else {
+    Add-Check "OK" $cat "Alle $($module.Count) Regelmodule stehen in der Tabelle in AGENTS.md."
+}
+# Einige Saetze stehen absichtlich im Kern und im Modul (00_INDEX\regeln-doppelt.json). Aendert jemand nur eine der
+# beiden Stellen, gelten zwei Fassungen derselben Regel.
+$doppeltPfad = Join-Path (Join-Path $repo "00_INDEX") "regeln-doppelt.json"
+if (Test-Path -LiteralPath $doppeltPfad) {
+    try {
+        $abweichend = @(); $doppeltZahl = 0
+        foreach ($e in ([IO.File]::ReadAllText($doppeltPfad) | ConvertFrom-Json).PSObject.Properties) {
+            $mp = Join-Path $modulOrdner $e.Name
+            $mt = if (Test-Path -LiteralPath $mp) { [IO.File]::ReadAllText($mp).Replace("`r`n", "`n") } else { '' }
+            foreach ($satz in @($e.Value)) {
+                $doppeltZahl++
+                $wo = @(); if (-not $kernText.Contains($satz)) { $wo += 'AGENTS.md' }; if (-not $mt.Contains($satz)) { $wo += $e.Name }
+                if ($wo.Count) { $abweichend += ('"' + $satz.Substring(0, [math]::Min(60, $satz.Length)) + '..." fehlt in ' + ($wo -join ' und ')) }
+            }
+        }
+        if ($abweichend.Count) { Add-Check "WARN" $cat ("$($abweichend.Count) von $doppeltZahl Saetzen, die in AGENTS.md und im Modul gleich stehen sollen, weichen ab: " + (($abweichend | Select-Object -First 3) -join '; ') + ". Beide Stellen angleichen; eine eigene Regel gehoert nach MEIN-SYSTEM.md, Abschnitt 2.") }
+        else { Add-Check "OK" $cat "Die $doppeltZahl Saetze, die in AGENTS.md und im Modul stehen, sind gleich." }
+    } catch { Add-Check "WARN" $cat "00_INDEX\regeln-doppelt.json nicht lesbar: $($_.Exception.Message)" }
+}
+
 $cat = "Harness-Memory"
 # Seit 6.7: Claude Code ersetzt im Ordnernamen jedes Zeichen ausser Buchstaben und Ziffern durch einen Bindestrich
 # (wie lib\arbeitsbereich.ps1). Vorher suchte der Check bei Leerzeichen, Punkt oder Umlaut im Repo-Pfad am falschen Ort;
@@ -2014,7 +2078,7 @@ Write-Output ""
 # ueber der eigenen Baseline, kein Zielwert: Waechst die Datei darueber, sind
 # Erzaehlungen zurueckgewachsen; dann auslagern, nie Regeln loeschen.
 # Passe $leanSchwelleKB an, wenn du die Baseline deiner AGENTS.md bewusst
-# verschiebst (Startwert des Grundgeruests: rund 51 KB, Schwelle 60).
+# verschiebst. Seit 7.0 traegt sie nur noch, was in jeder Antwort wirkt (Startwert rund 46 KB).
 $cat = "Lean"
 
 # Mitwachsende Marke statt fester Grenze (seit 2.4). Eine feste KB-Zahl waere
@@ -2082,6 +2146,23 @@ if ($leanBasis.agents -le 0 -or $leanBasis.kontext -le 0) {
     }
 }
 
+# Feste Grenze (seit 7.0): Der Hinweis oben zieht seine Referenz nach und bremst deshalb kein schleichendes Wachstum.
+# Diese Grenze bleibt stehen, bis Regeln in ein Modul verschoben sind oder der Besitzer sie erhoeht. Gezaehlt wird wie im
+# Pre-Commit-Hook in Byte mit einfachen Zeilenenden.
+$grenzeZeile = @(Get-Content -LiteralPath (Join-Path (Join-Path $repo "00_INDEX") "grundkontext-grenze.txt") -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^grenze_byte=\d+\s*$' })
+if (-not $grenzeZeile.Count) {
+    Add-Check "WARN" $cat "Die feste Grenze des Grundkontexts fehlt (00_INDEX\grundkontext-grenze.txt). Ohne sie waechst er unbemerkt an. Datei aus der Zielversion holen (Skill leo-mechanik-update)."
+} else {
+    $grenzeByte = [int]($grenzeZeile[0].Trim().Split('=')[1])
+    $geladen = 0
+    foreach ($f in $kontextDateien) { if (Test-Path -LiteralPath $f) { $geladen += [Text.Encoding]::UTF8.GetByteCount([IO.File]::ReadAllText($f).Replace("`r`n", "`n")) } }
+    if ($geladen -gt $grenzeByte) {
+        Add-Check "FAIL" $cat "Grundkontext jeder Session $geladen Byte, ueber der festen Grenze von $grenzeByte. Was nur eine bestimmte Handlung regelt, aus MEIN-SYSTEM.md in die lokale AGENTS.md oder einen eigenen Skill verschieben, nichts streichen. Die Grenze in 00_INDEX\grundkontext-grenze.txt erhoeht nur der Besitzer."
+    } else {
+        Add-Check "OK" $cat "Grundkontext jeder Session $geladen Byte, feste Grenze $grenzeByte."
+    }
+}
+
 # Messlauf-Waechter: Die Regeltreue-Messung (Skill leo-system-optimierung,
 # Pruefset in 10_System\Pruefset.md) darf nicht daran haengen, dass jemand an
 # sie denkt. Existiert ein Pruefset, wird gewarnt, wenn eine Kernaenderung
@@ -2093,7 +2174,7 @@ if (Test-Path $pruefsetPfad) {
     $laufDaten = Select-String -Path $pruefsetPfad -Pattern '^#{2,3} .*Lauf.*?(\d{4}-\d{2}-\d{2})' | ForEach-Object { $_.Matches[0].Groups[1].Value }
     $letzterLauf = ($laufDaten | Sort-Object | Select-Object -Last 1)
     if ($letzterLauf) {
-        $kernPfade = @("AGENTS.md", "CLAUDE.md", ".claude/settings.json", "00_INDEX/scripts/guard-workspace.ps1")
+        $kernPfade = @("AGENTS.md", "10_System/Regeln", "MEIN-SYSTEM.md", "CLAUDE.md", ".claude/settings.json", "00_INDEX/scripts/guard-workspace.ps1")
         $kernDatum = (& git -C $repo log -1 --format=%ad --date=format:%Y-%m-%d -- @kernPfade 2>$null)
         $laufDT = [datetime]::ParseExact($letzterLauf, "yyyy-MM-dd", $null)
         if ($kernDatum -and ([datetime]::ParseExact($kernDatum, "yyyy-MM-dd", $null) -gt $laufDT)) {

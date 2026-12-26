@@ -16,6 +16,8 @@
 #         Doku-Saetze UEBER Schluessel nie blockieren. Ein committeter
 #         Schluessel ist Beschaedigung, nicht Hygiene: Er steht danach in der
 #         Historie und gilt als kompromittiert.
+#     (4) Grundkontext ueber der festen Grenze (seit 7.0), nur in einer
+#         Claude-Session und nur, wenn der Commit ihn weiter wachsen laesst.
 #   ALLES ANDERE wird nur AUSGEGEBEN und bleibt Sache des Health-Checks:
 #     fehlendes/unvollstaendiges Frontmatter, unbekannter type, abgelaufenes
 #     gueltig_bis.
@@ -202,6 +204,33 @@ while IFS= read -r f; do
 done <<EOF2
 $allstaged
 EOF2
+
+# --- BLOCKIEREND 4: feste Grenze des Grundkontexts (seit 7.0) ----------------
+# AGENTS.md, CLAUDE.md, MEIN-SYSTEM.md und 01_Basiskontext/*.md (ohne README.md)
+# laedt jede Session. Zusammen duerfen sie grenze_byte aus
+# 00_INDEX/grundkontext-grenze.txt nicht ueberschreiten. Gesperrt wird nur in einer
+# Claude-Session und nur, wenn der Commit sie weiter wachsen laesst; Obsidian und
+# geplante Laeufe bekommen einen Hinweis, damit nie ein Backup scheitert.
+# Dieselben Dateien zaehlt health-check.ps1 (Kategorie Lean).
+gk_summe() { awk '{print $1}' | git cat-file --batch-check='%(objectsize)' | awk '{s += $1} END {print s + 0}'; }
+gk_wahl() { grep -E "$(printf '\t')(AGENTS\.md|CLAUDE\.md|MEIN-SYSTEM\.md|01_Basiskontext/[^/]+\.md)\$" | grep -v "$(printf '\t')01_Basiskontext/README\.md\$"; }
+if printf '%s\n' "$allstaged" | grep -qE '^(AGENTS\.md|CLAUDE\.md|MEIN-SYSTEM\.md|01_Basiskontext/[^/]+\.md|00_INDEX/grundkontext-grenze\.txt)$'; then
+    gk_grenze=$(git show ":00_INDEX/grundkontext-grenze.txt" 2>/dev/null | tr -d '\r' | sed -n 's/^grenze_byte=\([0-9][0-9]*\) *$/\1/p' | head -1)
+    if [ -n "$gk_grenze" ]; then
+        gk_neu=$(git -c core.quotePath=false ls-files -s 2>/dev/null | gk_wahl | awk '{print $2}' | gk_summe)
+        gk_alt=$(git -c core.quotePath=false ls-tree -r HEAD 2>/dev/null | gk_wahl | awk '{print $3}' | gk_summe)
+        if [ "$gk_neu" -gt "$gk_grenze" ] && [ "$gk_neu" -gt "$gk_alt" ]; then
+            gk_text="Grundkontext jeder Session: $gk_neu Byte, Grenze $gk_grenze (vorher $gk_alt). Was nur eine bestimmte Handlung regelt, in die lokale AGENTS.md oder einen eigenen Skill legen, nichts streichen. Die Grenze in 00_INDEX/grundkontext-grenze.txt erhoeht nur der Besitzer."
+            if [ -n "$CLAUDECODE" ]; then
+                errors="$errors
+  - $gk_text"
+            else
+                notes="$notes
+  - $gk_text"
+            fi
+        fi
+    fi
+fi
 
 # Die Schleife lief in DIESER Shell (Here-Doc statt Pipe), $errors und $notes
 # sind hier also gefuellt.

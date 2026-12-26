@@ -1,0 +1,6 @@
+# Feste Obergrenze fuer das, was jede Session laedt (seit 7.0): AGENTS.md, CLAUDE.md, MEIN-SYSTEM.md und alle Dateien in
+# 01_Basiskontext ohne README.md, gezaehlt in Byte mit einfachen Zeilenenden. Darueber sperrt der Pre-Commit-Hook jeden
+# Commit aus einer Claude-Session, der weiter waechst, und der Health-Check meldet FAIL. Obsidian und geplante Laeufe
+# bekommen nur einen Hinweis. Nicht mitgezaehlt werden die Regelmodule in 10_System/Regeln, sie duerfen wachsen.
+# Die Zahl gehoert dem Besitzer: Der Agent erhoeht sie nie von sich aus. Ein Update laesst sie stehen.
+grenze_byte=100000

@@ -1,0 +1,327 @@
+# guard-pflichtlektuere-tests.ps1
+# Regressionsreihe fuer guard-pflichtlektuere.ps1 und pflichtlektuere.json (Regelmodule vor der Handlung lesen, seit 7.0).
+# Laeuft ohne Wirkung: Wegwerf-Repo, eigener Zustandsordner und nachgebaute Transkripte im Temp-Ordner.
+# PFLICHT: Wer die Sperre, pflichtlektuere.json oder die Tabelle der Regelmodule in AGENTS.md aendert, faehrt diese Reihe
+# vorher und nachher, unter beiden Interpretern:
+#   pwsh -NoProfile -ExecutionPolicy Bypass -File guard-pflichtlektuere-tests.ps1
+#   pwsh -NoProfile -ExecutionPolicy Bypass -File guard-pflichtlektuere-tests.ps1 -Exe powershell
+# -Exe powershell prueft die Sperre unter Windows PowerShell 5.1 (so laeuft sie unter Windows im Betrieb).
+# -Teil 1 (Abschnitte 0 bis 5) und -Teil 2 (6 bis 10) haengen nicht voneinander ab und duerfen gleichzeitig laufen; ohne
+# -Teil laeuft alles. Sollwerte von Hand gesetzt. Exit 0 = alle Faelle gruen. ASCII-only, Umlaute ueber [char].
+param([string]$Exe = '', [string]$Skript = '', [ValidateSet(0, 1, 2)][int]$Teil = 0)
+$ErrorActionPreference = 'Stop'
+if (-not $Skript) { $Skript = Join-Path $PSScriptRoot 'guard-pflichtlektuere.ps1' }
+if (-not $Exe) { $Exe = (Get-Process -Id $PID).Path }
+$konfig = Join-Path $PSScriptRoot 'pflichtlektuere.json'
+$win = [IO.Path]::DirectorySeparatorChar -eq [char]92
+$utf8 = New-Object Text.UTF8Encoding($false)
+$basis = Join-Path ([IO.Path]::GetTempPath()) ('pflichtlektuere-tests-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$repo = Join-Path $basis 'Mein Kind'      # mit Leerzeichen und Grossbuchstaben, wie es bei Nutzern vorkommt
+$stand = Join-Path $basis 'stand'
+$R = $repo.Replace('\', '/')
+function P([string]$rel) { return (Join-Path $repo ($rel -replace '[\\/]', [string][IO.Path]::DirectorySeparatorChar)) }
+$MODULE = @('Antworten', 'Arbeitsbereich und Sperren', 'Bauen und Testen', 'Belege und Datenstand', 'Dateien ablegen', 'Fremde Systeme', 'Git', 'Grundpflege und Updates', 'Skills und Harness', 'Suchen und Werkzeuge')
+$VOICE = '01_Basiskontext/Voice and Style.md'
+function M([string]$n) { return "10_System/Regeln/$n.md" }
+function Lege([string]$rel, [string]$text = "x`n") { New-Item -ItemType Directory -Force -Path (Split-Path -Parent (P $rel)) | Out-Null; [IO.File]::WriteAllText((P $rel), $text, $utf8) }
+foreach ($m in $MODULE) { Lege (M $m) }
+foreach ($f in @('AGENTS.md', 'MEIN-SYSTEM.md', '10_System/Kern-Dateien.md', $VOICE, '20_Garten/AGENTS.md', '20_Garten/Alt.md', '20_Garten/Beete/AGENTS.md', '20_Garten/Obst/Alt.md', '30_Reise/Alt.md',
+        '00_INDEX/scripts/alt.ps1', '02_Skills/leo-alt.md', '90_Inbox/a.md', '30_Reise/geteilt/.git/config', '30_Reise/geteilt/a.md')) { Lege $f }
+Lege '40_Gross/AGENTS.md' (((1..3000 | ForEach-Object { 'Zeile ' + $_ + (' ' * 40) }) -join "`n") + "`n")
+Lege 'CLAUDE.md' "@AGENTS.md`n"
+
+$fehler = 0; $nr = 0
+function Pruefe([string]$titel, [bool]$ok, [string]$detail = '') {
+    $script:nr++
+    if ($ok) { "  ok   $($script:nr) $titel" } else { "  FAIL $($script:nr) $titel $detail"; $script:fehler++ }
+}
+function Z([string]$name, $eingabe, [switch]$Seite) { return ([ordered]@{ type = 'assistant'; isSidechain = [bool]$Seite; message = @{ content = @(@{ type = 'tool_use'; name = $name; input = $eingabe }) } } | ConvertTo-Json -Compress -Depth 8) }
+$START = '{"type":"user","message":{"content":"start"}}'
+$KOMPAKT = '{"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}'
+
+# Start und Ende getrennt: Voneinander unabhaengige Faelle laufen zu mehreren gleichzeitig (Plane und Warte unten)
+function Beginne([string[]]$argumente, [string]$stdin, [hashtable]$umgebung = @{}) {
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    $alle = @('-NoProfile'); if ($win) { $alle += @('-ExecutionPolicy', 'Bypass') }
+    $psi.Arguments = (@($alle + $argumente) | ForEach-Object { '"' + (([string]$_ -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }) -join ' '
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
+    $psi.StandardOutputEncoding = $utf8
+    foreach ($v in @('LEO_PFLICHT_MODUS', 'LEO_KOPFLOS', 'LEO_HOOK_DEBUG')) { [void]$psi.EnvironmentVariables.Remove($v) }
+    foreach ($kk in $umgebung.Keys) { $psi.EnvironmentVariables[$kk] = [string]$umgebung[$kk] }
+    $pr = [Diagnostics.Process]::Start($psi)
+    $b = $utf8.GetBytes($stdin); $pr.StandardInput.BaseStream.Write($b, 0, $b.Length); $pr.StandardInput.BaseStream.Flush(); $pr.StandardInput.Close()
+    return $pr
+}
+function Beende($pr) { $aus = $pr.StandardOutput.ReadToEnd().Trim(); $pr.WaitForExit(); return @{ code = $pr.ExitCode; aus = $aus } }
+function Starte([string[]]$argumente, [string]$stdin, [hashtable]$umgebung = @{}) { return (Beende (Beginne $argumente $stdin $umgebung)) }
+function Transkript([string[]]$zeilen) {
+    $t = Join-Path $basis ('t' + [guid]::NewGuid().ToString('N') + '.jsonl')
+    [IO.File]::WriteAllText($t, (($zeilen -join "`n") + "`n"), $utf8)
+    return $t
+}
+function Lies([string]$aus) {
+    if (-not $aus) { return '' }
+    $j = $aus | ConvertFrom-Json
+    if ($j.decision -eq 'block') { return [string]$j.reason }
+    if ($j.hookSpecificOutput.permissionDecision -eq 'deny') { return [string]$j.hookSpecificOutput.permissionDecisionReason }
+    return 'UNERWARTET ' + $aus
+}
+# Ein Aufruf der Sperre. $gelesen: Dateien, die im Verlauf schon ganz gelesen sind.
+function Hook([string]$name, $eingabe, [string[]]$gelesen = @(), $extra = @{}, [string[]]$danach = @(), [string]$tp = '', [string]$sid = '', [string]$kf = $konfig, [string]$rp = $repo, [hashtable]$umgebung = @{}, [switch]$NurBeginn) {
+    if (-not $tp) { $tp = Transkript (@($START) + @($gelesen | Where-Object { $_ } | ForEach-Object { Z 'Read' @{ file_path = (Join-Path $rp $_) } }) + $danach) }
+    if (-not $sid) { $sid = [guid]::NewGuid().ToString('N') }
+    $o = @{ session_id = $sid; transcript_path = $tp; hook_event_name = 'PreToolUse' }
+    if ($name) { $o.tool_name = $name; $o.tool_input = $eingabe }
+    foreach ($kk in $extra.Keys) { $o[$kk] = $extra[$kk] }
+    $pr = Beginne @('-File', $Skript, '-Repo', $rp, '-Konfig', $kf, '-StandDir', $stand) ($o | ConvertTo-Json -Compress -Depth 8) $umgebung
+    if ($NurBeginn) { return $pr }
+    $e = Beende $pr
+    return @{ code = $e.code; grund = (Lies $e.aus) }
+}
+function Nennt([string]$grund, [string]$rel) { return $grund.Replace('\', '/').Contains($rel) }
+# Unabhaengige Faelle: hoechstens $gleichzeitig Prozesse, geprueft wird in der Reihenfolge des Starts. Warte schliesst ab.
+$gleichzeitig = [math]::Max(2, [math]::Min(8, [Environment]::ProcessorCount - 2))
+$offen = New-Object 'System.Collections.Generic.Queue[object]'
+function Schliesse { $f = $offen.Dequeue(); $e = Beende $f.pr; & $f.pruef $f @{ code = $e.code; grund = (Lies $e.aus) } }
+function Warte { while ($offen.Count) { Schliesse } }
+function Plane([string]$titel, [string]$werkzeug, $eingabe, [string[]]$gelesen, [string[]]$danach, [scriptblock]$pruef, [string]$modul = '') {
+    while ($offen.Count -ge $gleichzeitig) { Schliesse }
+    $offen.Enqueue(@{ titel = $titel; modul = $modul; pruef = $pruef; pr = (Hook $werkzeug $eingabe $gelesen @{} $danach -NurBeginn) })
+}
+$istFrei = { param($f, $h) Pruefe $f.titel ($h.code -eq 0 -and $h.grund -eq '') $h.grund }
+$istGesperrt = { param($f, $h)
+    $andere = @($MODULE | Where-Object { $_ -ne $f.modul -and (Nennt $h.grund (M $_)) })
+    Pruefe $f.titel ($h.code -eq 0 -and (Nennt $h.grund (M $f.modul)) -and $h.grund -notmatch 'UNERWARTET' -and -not $andere.Count) $h.grund }
+# Erwartet die Sperre mit genau diesem Modul und dass derselbe Aufruf nach dem Lesen durchgeht
+function Soll([string]$titel, [string]$werkzeug, $eingabe, [string]$modul, [string[]]$auch = @()) {
+    Plane "$titel -> $modul" $werkzeug $eingabe $auch @() $istGesperrt $modul
+    Plane "$titel, nach dem Lesen frei" $werkzeug $eingabe (@((M $modul)) + $auch) @() $istFrei
+}
+function Frei([string]$titel, [string]$werkzeug, $eingabe) { Plane "frei: $titel" $werkzeug $eingabe @() @() $istFrei }
+function B($c) { return @{ command = $c } }
+
+$mail = 'python 00_INDEX/scripts/lib/gmail-senden.py --an a@example.org'
+$echtesRepo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if ($Teil -ne 2) {
+"0 Jede Zeile der Regeln zeigt auf eine Datei, die es im Core gibt"
+$cfg = Get-Content -LiteralPath $konfig -Raw -Encoding UTF8 | ConvertFrom-Json
+$tot = @(@($cfg.befehle) + @($cfg.ziele) + @($cfg.werkzeuge) + @($cfg.antwort) | ForEach-Object { $_.pflicht } | Select-Object -Unique | Where-Object { $_ -notlike '01_Basiskontext/*' -and -not (Test-Path -LiteralPath (Join-Path $echtesRepo $_)) })
+Pruefe 'alle Module aus pflichtlektuere.json liegen im Repo' ($tot.Count -eq 0) ($tot -join ', ')
+Pruefe 'Auslieferung im Modus scharf' ($cfg.modus -eq 'scharf')
+
+Warte
+"1 Ordner: die lokale AGENTS.md vor dem ersten Schreiben"
+$h = Hook 'Edit' @{ file_path = (P '20_Garten/Alt.md') }
+Pruefe 'Schreiben ohne Lesen: gesperrt, Datei in echter Schreibweise genannt' ((Nennt $h.grund '20_Garten/AGENTS.md') -and $h.grund -match 'ganz lesen') $h.grund
+$h = Hook 'Edit' @{ file_path = (P '20_Garten/Alt.md') } @('20_Garten/AGENTS.md')
+Pruefe 'nach dem Lesen frei' ($h.grund -eq '') $h.grund
+$h = Hook 'Write' @{ file_path = (P '20_Garten/Beete/a.txt') } @('20_Garten/AGENTS.md')
+Pruefe 'nur die uebergeordnete AGENTS.md gelesen: gesperrt' (Nennt $h.grund '20_Garten/Beete/AGENTS.md') $h.grund
+$h = Hook 'Edit' @{ file_path = (P '20_Garten/Obst/Alt.md') }
+Pruefe 'Unterordner ohne eigene AGENTS.md: die naechsthoehere' (Nennt $h.grund '20_Garten/AGENTS.md') $h.grund
+Frei 'Ordner ohne AGENTS.md' 'Edit' @{ file_path = (P '30_Reise/Alt.md') }
+Frei 'Ausnahme _INDEX.md' 'Edit' @{ file_path = (P '20_Garten/_INDEX.md') }
+$h = Hook 'Write' @{ file_path = (P '20_Garten/AGENTS.md') }
+Pruefe 'Schreiben der AGENTS.md selbst: keine Ordnerregel' (-not (Nennt $h.grund '20_Garten/AGENTS.md')) $h.grund
+$h = Hook 'NotebookEdit' @{ notebook_path = (P '20_Garten/n.ipynb') }
+Pruefe 'NotebookEdit zaehlt als Schreiben' (Nennt $h.grund '20_Garten/AGENTS.md') $h.grund
+$h = Hook 'Edit' @{ file_path = (P '.claude/worktrees/zweig/20_Garten/Alt.md') }
+Pruefe 'Arbeitsbaum unter .claude/worktrees gilt als das Repo' (Nennt $h.grund '20_Garten/AGENTS.md') $h.grund
+$h = Hook 'Edit' @{ file_path = (P '.claude/worktrees/zweig/20_Garten/Alt.md') } @('.claude/worktrees/zweig/20_Garten/AGENTS.md')
+Pruefe 'dort gelesen, dort frei' ($h.grund -eq '') $h.grund
+foreach ($f in @(
+    @('Bash', "cd `"$R`" && echo x > 20_Garten/Alt.md"), @('Bash', "cat > `"$R/20_Garten/Alt.md`" <<'EOF'`nText`nEOF"), @('Bash', "printf x >> `"$R/20_Garten/Alt.md`""),
+    @('Bash', "sed -i 's/a/b/' `"$R/20_Garten/Alt.md`""), @('Bash', "rm -f `"$R/20_Garten/Alt.md`""), @('Bash', "cp /tmp/x.md `"$R/20_Garten/Alt.md`""), @('Bash', 'echo x | tee 20_Garten/Alt.md'),
+    @('PowerShell', "Set-Content -LiteralPath '$R/20_Garten/Alt.md' -Value 'x' -Encoding utf8"), @('PowerShell', "'x' | Out-File '$R/20_Garten/Alt.md'"),
+    @('PowerShell', "Copy-Item a.md -Destination '$R/20_Garten/Alt.md' -Force"), @('PowerShell', "Remove-Item -LiteralPath '$R/20_Garten/Alt.md' -Force"))) {
+    Plane ('Schreiben ueber die Shell: ' + ($f[1].Replace($R, '<repo>') -split "`n")[0]) $f[0] (B $f[1]) @() @() { param($f, $h) Pruefe $f.titel (Nennt $h.grund '20_Garten/AGENTS.md') $h.grund }
+}
+foreach ($f in @(
+    @('Bash', "cat `"$R/20_Garten/Alt.md`" 2>/dev/null"), @('Bash', "grep -n x `"$R/20_Garten/Alt.md`" > /dev/null"), @('Bash', "cp `"$R/20_Garten/Alt.md`" /tmp/kopie.md"),
+    @('Bash', 'ordner=/tmp/x; cd $ordner && echo x > 20_Garten/neu.md'), @('PowerShell', "Get-Content '$R/20_Garten/Alt.md' | Select-String x"), @('PowerShell', "Set-Location `$ziel; 'x' | Set-Content neu.md"))) { Frei ($f[0] + ': ' + $f[1].Replace($R, '<repo>')) $f[0] (B $f[1]) }
+
+Warte
+"2 Git"
+foreach ($f in @(
+    @('Bash', 'git commit -m "x" -- a.md'), @('Bash', "cd `"$R`" && git push origin main"), @('Bash', "git -C `"$R`" commit -m x -- a.md"), @('Bash', 'git -c user.name=x commit -q -m "y"'),
+    @('Bash', 'if true; then git restore a.md; fi'), @('Bash', 'X=1 git checkout -- a.md'), @('Bash', "git commit -m `"`$(cat <<'EOF'`nText mit `"Zitat`"`nEOF`n)`" -- a.md"), @('Bash', "# don't`ngit commit -m x -- a.md"),
+    @('Bash', 'bash -c "git push"'), @('Bash', 'git status -sb; git add a.md; git commit --dry-run; git commit -m x -- a.md'), @('Bash', '/usr/bin/git rm a.md'), @('Bash', 'git --no-pager stash'), @('Bash', 'gh pr create --title x'),
+    @('PowerShell', "git -C `"$repo`" commit -m 'x' -- a.md"), @('PowerShell', '& "C:\Program Files\Git\cmd\git.exe" reset --hard'), @('PowerShell', 'foreach ($f in $l) { git restore $f }'),
+    @('PowerShell', "git commit -m @'`nZeile`n'@ -- a.md"), @('PowerShell', 'pwsh -NoProfile -Command "git merge x"'), @('PowerShell', 'git branch -D alt'))) { Soll ($f[0] + ': ' + ($f[1].Replace($repo, '<repo>').Replace($R, '<repo>') -split "`n")[0]) $f[0] (B $f[1]) 'Git' }
+foreach ($f in @(
+    @('Bash', 'git status -sb && git log -1 && git diff HEAD'), @('Bash', 'git fetch origin; git branch -vv'), @('Bash', 'git add -- a.md'), @('Bash', 'grep -rn "git commit" .'), @('Bash', 'echo "vor git push lesen"'),
+    @('Bash', 'git log --grep "revert" -5'), @('Bash', 'git show HEAD:commit.md'), @('Bash', 'git commit --help'), @('Bash', 'git log -- push'), @('Bash', 'gh pr view 3'), @('PowerShell', "Select-String -Path a.md -Pattern 'git reset'"), @('PowerShell', 'git stash list'))) { Frei ($f[0] + ': ' + $f[1]) $f[0] (B $f[1]) }
+
+Warte
+"3 Fremde Systeme"
+Soll 'Tabelle abrufen' 'Bash' (B 'python 00_INDEX/scripts/lib/google-sheets-fetch.py --id x') 'Fremde Systeme'
+Soll 'nach einem Trennzeichen' 'Bash' (B "cd `"$R`"; X=1 python 00_INDEX/scripts/lib/google-sheets-fetch.py --id x") 'Fremde Systeme'
+Soll 'Connector lesen' 'mcp__1234abcd-0000-4000-8000-000000000000__search_threads' @{ query = 'x' } 'Fremde Systeme'
+$h = Hook 'Bash' (B $mail)
+Pruefe 'Mailversand verlangt Voice-Datei und Modul in einer Meldung' ((Nennt $h.grund $VOICE) -and (Nennt $h.grund (M 'Fremde Systeme'))) $h.grund
+$h = Hook 'Bash' (B $mail) @($VOICE)
+Pruefe 'Mailversand mit Voice-Datei, ohne Modul: gesperrt' (Nennt $h.grund (M 'Fremde Systeme')) $h.grund
+$h = Hook 'Bash' (B $mail) @($VOICE, (M 'Fremde Systeme'))
+Pruefe 'Mailversand mit beiden: frei' ($h.grund -eq '') $h.grund
+Frei 'Skript nur ansehen' 'Bash' (B 'grep -n suche 00_INDEX/scripts/lib/google-sheets-fetch.py')
+Frei 'Skript nur ansehen nach Trennzeichen' 'Bash' (B 'cd x; grep -n suche 00_INDEX/scripts/lib/google-sheets-fetch.py | head -5')
+Frei 'Skript nur ansehen mit Einzug' 'Bash' (B '  cat 00_INDEX/scripts/lib/google-sheets-fetch.py')
+Frei 'Sendeskript nur ansehen und Hilfe' 'Bash' (B 'sed -n 1,40p 00_INDEX/scripts/lib/gmail-senden.py; python 00_INDEX/scripts/lib/gmail-senden.py --help')
+foreach ($m in @('mcp__claude-artifacts__get_artifact', 'mcp__ccd_session__start_session', 'mcp__visualize__show_widget', 'mcp__Claude_Browser__navigate', 'mcp__ide__getDiagnostics')) { Frei $m $m @{} }
+
+Warte
+"4 Neue Dateien, Artefakte, Belegarchiv"
+Soll 'Write neue Notiz' 'Write' @{ file_path = (P '30_Reise/Neu.md'); content = 'x' } 'Dateien ablegen'
+Soll 'Bash neue Notiz' 'Bash' (B "echo x > `"$R/30_Reise/Neu 2.md`"") 'Dateien ablegen'
+Soll 'PowerShell neue Notiz' 'PowerShell' (B "Set-Content -LiteralPath '$R/30_Reise/Neu3.md' -Value 'x'") 'Dateien ablegen'
+Soll 'Write Artefakt' 'Write' @{ file_path = "$repo Artifacts/30_Reise/2026.01.02 Karte/seite.html" } 'Dateien ablegen'
+Soll 'Belegarchiv ablegen' 'PowerShell' (B "Move-Item -LiteralPath '$R/90_Inbox/a.pdf' -Destination '$R Archiv/30_Reise/2026-01-02_a.pdf'") 'Dateien ablegen' @((M 'Suchen und Werkzeuge'))
+Frei 'bestehende Notiz bearbeiten' 'Edit' @{ file_path = (P '30_Reise/Alt.md') }
+Frei 'neue Datei in der Inbox' 'Write' @{ file_path = (P '90_Inbox/b.md') }
+Frei 'neue Datei im eingehaengten Repo' 'Write' @{ file_path = (P '30_Reise/geteilt/neu.md') }
+Frei 'neues Sessionlog' 'Write' @{ file_path = (P '03_Sessionlogs/2026-01-02_x.md') }
+Frei 'Zwischenkopie im Cache der Artefakte' 'Write' @{ file_path = "$repo Artifacts/_Cache/x/y.md" }
+Soll 'Read im Belegarchiv' 'Read' @{ file_path = "$repo Archiv/30_Reise/2026-01-01_x.md" } 'Suchen und Werkzeuge'
+Soll 'Grep im Belegarchiv' 'Grep' @{ pattern = 'x'; path = "$R Archiv/30_Reise" } 'Suchen und Werkzeuge'
+Soll 'Bash im Belegarchiv' 'Bash' (B "ls `"$R Archiv/30_Reise`"") 'Suchen und Werkzeuge'
+Soll 'Bash im Belegarchiv, Leerzeichen maskiert' 'Bash' (B ('ls ' + $R.Replace(' ', '\ ') + '\ Archiv/30_Reise')) 'Suchen und Werkzeuge'
+Soll 'git clone' 'Bash' (B 'cd /tmp && git clone https://example.invalid/x.git') 'Suchen und Werkzeuge'
+Frei 'Read Notiz im Repo' 'Read' @{ file_path = (P '30_Reise/Alt.md') }
+Frei 'Grep im Repo ohne Pfad' 'Grep' @{ pattern = 'Mein Kind Archiv' }
+Frei 'Suche nach dem Wort Archiv' 'Bash' (B 'grep -rn "Mein Kind Archiv" 10_System')
+
+Warte
+"5 Skripte, Sperren, steuernde Dateien, ausserhalb"
+Soll 'neues Skript' 'Write' @{ file_path = (P '00_INDEX/scripts/neu.py') } 'Bauen und Testen'
+Soll 'bestehendes Skript' 'Edit' @{ file_path = (P '00_INDEX/scripts/alt.ps1') } 'Bauen und Testen'
+$h = Hook 'Edit' @{ file_path = (P '00_INDEX/scripts/guard-read.ps1') }
+Pruefe 'Sperre aendern verlangt beide Module in einer Meldung' ((Nennt $h.grund (M 'Bauen und Testen')) -and (Nennt $h.grund (M 'Arbeitsbereich und Sperren'))) $h.grund
+Soll 'Einstellungen aendern' 'Edit' @{ file_path = (P '.claude/settings.json') } 'Arbeitsbereich und Sperren'
+$fremd = if ($win) { 'D:\Verein\liste.txt' } else { '/srv/verein/liste.txt' }
+Soll 'Schreiben ausserhalb' 'Write' @{ file_path = $fremd } 'Arbeitsbereich und Sperren'
+Soll 'Kopieren nach ausserhalb' 'PowerShell' (B "Copy-Item a.txt -Destination '$fremd'") 'Arbeitsbereich und Sperren'
+Soll 'Schreiben in den Benutzerordner' 'Bash' (B 'echo x > ~/notiz.txt') 'Arbeitsbereich und Sperren'
+Soll 'Skill bearbeiten' 'Edit' @{ file_path = (P '02_Skills/leo-alt.md') } 'Skills und Harness'
+Soll 'neuer Skill verlangt nur Skills und Harness' 'Write' @{ file_path = (P '02_Skills/leo-neu.md') } 'Skills und Harness'
+Soll 'eigene Regel in MEIN-SYSTEM.md' 'Edit' @{ file_path = (P 'MEIN-SYSTEM.md') } 'Skills und Harness'
+$h = Hook 'Edit' @{ file_path = (P 'AGENTS.md') }
+Pruefe 'Kern-Datei aendern verlangt auch Grundpflege und Updates' ((Nennt $h.grund (M 'Grundpflege und Updates')) -and (Nennt $h.grund (M 'Skills und Harness'))) $h.grund
+Frei 'Scratchpad' 'Write' @{ file_path = $(if ($win) { 'C:\Users\x\AppData\Local\Temp\claude\1\scratchpad\a.py' } else { '/tmp/claude/1/scratchpad/a.py' }) }
+Frei 'Ausgabe nach /dev/null' 'Bash' (B 'python x.py > /dev/null 2>&1')
+
+Warte
+}
+if ($Teil -ne 1) {
+"6 Entwurf an Dritte in der Schlussantwort (Stop)"
+$ue = [string][char]0xFC
+$entwurf = "Hier der Entwurf:`n`nHallo Petra`n`nKannst du mir die Packliste schicken?`n`nFreundliche Gr${ue}sse`nAlex"
+function StopHook([string]$text, [string[]]$gelesen = @(), [bool]$aktiv = $false) { return (Hook '' $null $gelesen @{ hook_event_name = 'Stop'; last_assistant_message = $text; stop_hook_active = $aktiv }) }
+$h = StopHook $entwurf
+Pruefe 'Voice-Datei weder importiert noch gelesen: angehalten' ((Nennt $h.grund $VOICE) -and $h.grund -match 'neu schreiben') $h.grund
+$h = StopHook $entwurf @() $true
+Pruefe 'nie zweimal hintereinander' ($h.grund -eq '') $h.grund
+$h = StopHook $entwurf @($VOICE)
+Pruefe 'nach dem Lesen frei' ($h.grund -eq '') $h.grund
+$h = StopHook "> **Hi Kim,**`n>`n> Could you send me the list?`n>`n> Best regards`n> Alex"
+Pruefe 'englischer Entwurf als Zitatblock: angehalten' (Nennt $h.grund $VOICE) $h.grund
+foreach ($t in @("Die Packliste liegt vor. Petra schrieb: Hallo zusammen, bitte bis Freitag.", "Hallo Alex, der Termin ist am Dienstag.")) { $h = StopHook $t; Pruefe ('gewoehnliche Antwort frei: ' + $t.Substring(0, 24)) ($h.grund -eq '') $h.grund }
+Lege 'CLAUDE.md' "@AGENTS.md`n@01_Basiskontext/Voice\ and\ Style.md`n"
+$h = StopHook $entwurf
+Pruefe 'Voice-Datei von CLAUDE.md importiert: gilt als gelesen' ($h.grund -eq '') $h.grund
+$h = Hook 'Bash' (B $mail)
+Pruefe 'Mailversand mit importierter Voice-Datei: nur noch das Modul' ((Nennt $h.grund (M 'Fremde Systeme')) -and -not (Nennt $h.grund $VOICE)) $h.grund
+$h = Hook 'Bash' (B $mail) @((M 'Fremde Systeme')) @{} @($KOMPAKT, (Z 'Read' @{ file_path = (P (M 'Fremde Systeme')) }))
+Pruefe 'Importiertes gilt auch nach einer Verdichtung' ($h.grund -eq '') $h.grund
+Lege 'CLAUDE.md' "@AGENTS.md`n"
+
+Warte
+"7 Was als gelesen zaehlt"
+$git = M 'Git'; $c = B 'git commit -m x -- a.md'
+foreach ($f in @(
+    @('Bash', "cat `"$R/$git`"", $true), @('Bash', "cd `"$R`" && cat '$git'", $true), @('Bash', "cat `"$R/$git`" 2>/dev/null; echo fertig", $true), @('PowerShell', "Get-Content -LiteralPath '$R/$git' -Raw", $true),
+    @('PowerShell', "type '$git'", $true), @('Bash', "head -20 `"$R/$git`"", $false), @('Bash', "sed -n 1,40p `"$R/$git`"", $false), @('Bash', "cat `"$R/$git`" | head -5", $false), @('Bash', "grep -n Regel `"$R/$git`"", $false),
+    @('Bash', "wc -l `"$R/$git`"; git add `"$R/$git`"", $false), @('Bash', "cat `"$R/$git`" > /tmp/kopie.md", $false), @('PowerShell', "`$t = Get-Content '$git' -Raw", $false), @('PowerShell', "Get-Content '$git' -TotalCount 20", $false),
+    @('PowerShell', "Get-Content '$git' | Select-String Regel", $false), @('Bash', "cd `$unbekannt && cat '$git'", $false))) {
+    Plane ('gelesen' + $(if ($f[2]) { '' } else { ' nein' }) + ': ' + $f[1].Replace($R, '<repo>')) 'Bash' $c @() @((Z $f[0] (B $f[1]))) $(if ($f[2]) { $istFrei } else { $istGesperrt }) 'Git'
+}
+$h = Hook 'Bash' $c @($git) @{} @($KOMPAKT)
+Pruefe 'nach einer Verdichtung wieder gesperrt' (Nennt $h.grund $git) $h.grund
+$h = Hook 'Bash' $c @() @{} @((Z 'Read' @{ file_path = (P $git) } -Seite))
+Pruefe 'Lesen in einem Subagenten zaehlt nicht' (Nennt $h.grund $git) $h.grund
+$h = Hook 'Bash' $c @() @{ agent_id = 'a1' }
+Pruefe 'Handlung eines Subagenten: protokolliert, nicht gesperrt' ($h.grund -eq '') $h.grund
+$gr = P '40_Gross/AGENTS.md'; $zg = @{ file_path = (P '40_Gross/a.txt') }
+$h = Hook 'Write' $zg @() @{} @((Z 'Read' @{ file_path = $gr }))
+Pruefe 'Read ohne offset auf eine Datei ueber 100 KB zaehlt nicht' ((Nennt $h.grund '40_Gross/AGENTS.md') -and $h.grund -match 'offset und limit') $h.grund
+$h = Hook 'Write' $zg @() @{} @((Z 'Read' @{ file_path = $gr; offset = 1; limit = 2000 }))
+Pruefe 'zwei Drittel gelesen: gesperrt, Stand genannt' ($h.grund -match 'bis Zeile 2000') $h.grund
+$h = Hook 'Write' $zg @() @{} @((Z 'Read' @{ file_path = $gr; offset = 2001; limit = 1000 }), (Z 'Read' @{ file_path = $gr; limit = 2000 }))
+Pruefe 'zwei Teile decken alles ab: frei' ($h.grund -eq '') $h.grund
+$h = Hook 'Write' $zg @() @{} @((Z 'Read' @{ file_path = $gr; offset = 1; limit = 1000 }), (Z 'Read' @{ file_path = $gr; offset = 1500; limit = 2000 }))
+Pruefe 'Luecke dazwischen: gesperrt' (Nennt $h.grund '40_Gross/AGENTS.md') $h.grund
+
+Warte
+"8 Die Sperre haelt die Arbeit nie ganz an"
+$tp = Transkript @($START); $sid = 'not-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
+$folge = @(1..5 | ForEach-Object { [string]((Hook 'Bash' $c @() @{} @() $tp $sid).grund -ne '') })
+Pruefe 'viermal gesperrt, der fuenfte Versuch geht durch (Notausgang)' (($folge -join ',') -eq 'True,True,True,True,False') ($folge -join ',')
+$h = Hook 'Bash' $c @() @{} @() (Join-Path $basis 'gibt-es-nicht.jsonl')
+Pruefe 'Session ohne Transkript: frei' ($h.code -eq 0 -and $h.grund -eq '') $h.grund
+$h = Hook 'Bash' $c @() @{} @() (Transkript @('{"record":"message","role":"assistant","text":"anderes Format"}'))
+Pruefe 'Verlauf in einem anderen Format: frei' ($h.grund -eq '') $h.grund
+$leer = Join-Path $basis 'OhneModule'; New-Item -ItemType Directory -Force -Path (Join-Path $leer '30_Reise') | Out-Null
+$h = Hook 'Bash' $c @() @{} @() '' '' $konfig $leer
+Pruefe 'Repo ohne Regelmodule (Update nicht fertig): frei' ($h.grund -eq '') $h.grund
+$kaputt = Join-Path $basis 'kaputt.json'; [IO.File]::WriteAllText($kaputt, '{ kaputt', $utf8)
+$h = Hook 'Bash' $c @() @{} @() '' '' $kaputt
+Pruefe 'kaputte Regeldatei: frei, Exit 0' ($h.code -eq 0 -and $h.grund -eq '') $h.grund
+$h = Hook 'Bash' $c @() @{} @() $basis
+Pruefe 'eigener Fehler (Transkript ist ein Ordner): Arbeit laeuft weiter' ($h.code -eq 0 -and $h.grund -eq '') $h.grund
+function Modus([string]$m) { $p = Join-Path $basis "$m.json"; [IO.File]::WriteAllText($p, ([IO.File]::ReadAllText($konfig) -replace '"modus":\s*"\w+"', ('"modus": "' + $m + '"')), $utf8); return $p }
+$h = Hook 'Bash' $c @() @{} @() '' '' (Modus 'aus')
+Pruefe 'modus aus: frei' ($h.grund -eq '') $h.grund
+$h = Hook 'Bash' $c @() @{} @() '' '' (Modus 'test')
+Pruefe 'modus test: frei, nur protokolliert' ($h.grund -eq '') $h.grund
+$h = Hook 'Bash' $c @() @{} @() '' '' (Modus 'test') $repo @{ LEO_PFLICHT_MODUS = 'scharf' }
+Pruefe 'Umgebungsvariable hebt test auf scharf an' (Nennt $h.grund $git) $h.grund
+$h = Hook 'Bash' $c @() @{} @() '' '' $konfig $repo @{ LEO_PFLICHT_MODUS = 'aus' }
+Pruefe 'Umgebungsvariable kann scharf nicht lockern' (Nennt $h.grund $git) $h.grund
+$e = Starte @('-File', $Skript, '-Repo', $repo, '-Konfig', $konfig, '-StandDir', $stand) 'kein json'
+Pruefe 'kaputte Eingabe: Exit 0 ohne Ausgabe' ($e.code -eq 0 -and $e.aus -eq '') $e.aus
+$tpG = Join-Path $basis 'gross.jsonl'; $w = New-Object IO.StreamWriter($tpG, $false, $utf8)
+$fuell = '{"type":"user","message":{"content":"' + ('x' * 1000) + '"}}'; for ($i = 0; $i -lt 68000; $i++) { $w.WriteLine($fuell) }; $w.Dispose()
+$uhr = [Diagnostics.Stopwatch]::StartNew(); $h = Hook 'Bash' $c @() @{} @() $tpG
+Pruefe "Transkript ueber 64 MB: nicht gelesen, frei ($($uhr.ElapsedMilliseconds) ms)" ($h.grund -eq '' -and $uhr.ElapsedMilliseconds -lt 8000) $h.grund
+
+Warte
+"9 Ueber den Verteiler leo-hook.ps1"
+$verteiler = Join-Path $PSScriptRoot 'leo-hook.ps1'
+$kopie = Join-Path $basis 'kopie'
+. (Join-Path (Join-Path $PSScriptRoot 'lib') 'arbeitsbereich.ps1')
+foreach ($rel in $haertungsDateien) { $z = Join-Path $kopie $rel; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $z) | Out-Null; Copy-Item -LiteralPath (Join-Path $echtesRepo $rel) -Destination $z }
+$vk = Join-Path (Join-Path (Join-Path $kopie '00_INDEX') 'scripts') 'leo-hook.ps1'
+function Ueber([string]$projekt) {
+    $o = @{ session_id = [guid]::NewGuid().ToString('N'); transcript_path = (Transkript @($START)); hook_event_name = 'PreToolUse'; tool_name = 'Bash'; tool_input = $c } | ConvertTo-Json -Compress -Depth 6
+    return (Starte @('-File', $vk, '-Repo', $repo, '-Skript', 'guard-pflichtlektuere') $o @{ CLAUDE_PROJECT_DIR = $projekt })
+}
+$e = Ueber $repo
+Pruefe 'Kopie der Sperren, Sitzung im Repo: gesperrt' ($e.code -eq 0 -and (Nennt (Lies $e.aus) $git)) $e.aus
+$e = Ueber (Join-Path $basis 'AnderesProjekt')
+Pruefe 'Kopie der Sperren, anderes Projekt: greift nicht' ($e.code -eq 0 -and $e.aus -eq '') $e.aus
+Pruefe 'Sperre und Regeln gehoeren zur Kopie' (@($haertungsDateien | Where-Object { $_ -like '*pflichtlektuere*' }).Count -eq 2 -and $sperrNamen -contains 'guard-pflichtlektuere' -and @($sperrZusatz | Where-Object { $_.name -eq 'guard-pflichtlektuere' -and $_.ereignis -eq 'Stop' }).Count -eq 1)
+
+Warte
+"10 Protokoll"
+$zeilen = @(Get-Content -LiteralPath (Join-Path $stand 'protokoll.jsonl') -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
+$eigen = @($zeilen | Where-Object { $_.fehler })
+Pruefe 'eigene Fehler nur in den drei gestellten Faellen' ($eigen.Count -eq 3) (($eigen | Select-Object -First 5 | ConvertTo-Json -Compress))
+Pruefe 'Notausgang steht im Protokoll' (@($zeilen | Where-Object { $_.notausgang }).Count -eq 1)
+$e = Starte @('-File', $Skript, '-Protokoll', '-StandDir', $stand, '-Repo', $repo, '-Konfig', $konfig) ''
+Pruefe 'Auswertung des Protokolls nennt Fehler und Notausgang' ($e.aus -match 'eigene Fehler der Sperre: 3' -and $e.aus -match 'Notausgang: 1') $e.aus
+}
+
+Remove-Item -LiteralPath $basis -Recurse -Force
+""
+"$nr Pruefungen, $fehler Fehler ($Exe$(if ($Teil) { ", Teil $Teil" }))"
+if ($fehler) { exit 1 } else { "Alle $nr Faelle gruen."; exit 0 }
