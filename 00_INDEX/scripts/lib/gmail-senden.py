@@ -42,6 +42,9 @@ Inhalt nicht sicher erkennbar ist, sichert dieses Skript den Weg):
      Tokens, private Schlüssel) sperren hart, auch mit Häkchen; Kennnummern (Kartennummer,
      AHV-Nummer, IBAN, 40 Hex-Zeichen) wie Regel 7. Eine Routine bricht bei beiden ab und
      nennt nur Ort und Art, nie den Wert.
+  8. Gesendet wird genau, was der Besitzer sehen konnte (seit 7.0): Kommentare, Bilder, fremde Attribute und unsichtbare
+     Zeichen fallen vor dem Fenster weg, Linkziele stehen im Text und werden auf Zugangsdaten geprüft, und ein Anhang,
+     der sich nach dem Öffnen des Fensters ändert, geht nicht hinaus.
 
 Aufrufe:
   python gmail-senden.py --auth
@@ -77,6 +80,7 @@ import os
 import shutil
 import secrets
 import datetime
+import hashlib
 import html as htmlmod
 import tempfile
 import webbrowser
@@ -114,6 +118,7 @@ _LIB = HIER.parent
 if str(_LIB) not in sys.path:                     # robust auch beim Laden aus einer Routine (importlib)
     sys.path.insert(0, str(_LIB))
 from mail_text import (nur_text, html_zu_text, sichtbar_html, dekodiere,          # AGENTS.md Abschnitt 5: eine Funktion, ein Ort
+                       bereinige_html, ohne_unsichtbare_zeichen, link_ziele,
                        parse_adressen, adresse_gueltig, nur_adresse, anzeige, header_wert)
 from mail_sperrmuster import finde_zugangsdaten, finde_kennnummern, formatiere_ohne_fund   # Regel 7a
 import google_zugang
@@ -147,6 +152,8 @@ def pruefe_konfiguration():
 
 def pruefe_pfad(pfad, was):
     """Regel 6: Kein Repo- und kein Archivpfad als Mailtext oder Anhang."""
+    if os.name == "nt" and str(pfad).replace("/", "\\").startswith("\\\\"):   # \\?\C:\... und \\server\... erkennt der Vergleich unten nicht
+        raise Abgelehnt("%s: Pfad bitte mit Laufwerksbuchstaben angeben, Netzwerk- und Sonderpfade gehen nicht in eine Mail." % was)
     p = pathlib.Path(pfad).resolve()
     if not p.is_file():
         raise Abgelehnt("%s nicht gefunden: %s" % (was, p))
@@ -177,6 +184,25 @@ def pruefmaterial(betreff, html, anhaenge):
             except OSError:
                 pass
     return material
+
+
+def link_material(html, zitat_html=None):
+    """Linkziele als eigenes Prüfmaterial, nur für die Suche nach Zugangsdaten: pruefmaterial kennt sie nicht, und als
+    Kennnummer gälte sonst manche lange Zahl in einer Adresse."""
+    return [("Link", "\n".join(link_ziele(html) + link_ziele(zitat_html)))]
+
+
+def anhang_summen(anhaenge):
+    """Prüfsummen der Anhänge beim Öffnen des Fensters: Gesendet wird genau der Stand, den der Besitzer sehen konnte."""
+    return {str(a): hashlib.sha256(pathlib.Path(a).read_bytes()).hexdigest() for a in anhaenge or []}
+
+
+def geaenderte_anhaenge(anhaenge, summen):
+    """Anhänge, die anders sind als in summen festgehalten; summen übernimmt den neuen Stand."""
+    jetzt = anhang_summen(anhaenge)
+    anders = [a for a, s in jetzt.items() if summen.get(a) != s]
+    summen.update(jetzt)
+    return anders
 
 
 def finde_sperrbegriffe(betreff, html, anhaenge):
@@ -274,13 +300,14 @@ def koerper_final(html, sprache=None):
     return _fmt(OFFENLEGUNG[sprache]) + "\n" + html + "\n" + _fmt(FUSS[sprache])
 
 
-def mime(an, cc_liste, betreff, koerper, anhaenge, in_reply_to=None, references=None):
+def mime(an, cc_liste, betreff, koerper, anhaenge, in_reply_to=None, references=None, summen=None):
     """Baut die Nachricht als multipart/alternative (Klartext plus HTML), bei Anhängen darin
     eingebettet in multipart/mixed. Der Klartext-Teil ist Standard und bei Spamfiltern ein
     Pluspunkt (reine HTML-Mails gelten als verdächtig). Date wird gesetzt (RFC 5322); Gmail
     ersetzt den Wert beim Senden durch seine Serverzeit, das ist unschädlich. Empfänger-Header
     entstehen über header_wert, weil ein Eintrag mit Umlaut im Namen sonst als Ganzes kodiert
-    würde, Adresse inklusive. in_reply_to/references: nur bei einer Antwort gesetzt."""
+    würde, Adresse inklusive. in_reply_to/references: nur bei einer Antwort gesetzt. summen: freigegebene
+    Prüfsummen der Anhänge; geprüft werden genau die Bytes, die hinausgehen."""
     from email.mime.multipart import MIMEMultipart
     from email.mime.text import MIMEText
     from email.mime.base import MIMEBase
@@ -310,7 +337,10 @@ def mime(an, cc_liste, betreff, koerper, anhaenge, in_reply_to=None, references=
         typ, _ = mimetypes.guess_type(p.name)
         haupt, unter = (typ or "application/octet-stream").split("/", 1)
         teil = MIMEBase(haupt, unter)
-        teil.set_payload(p.read_bytes())
+        daten = p.read_bytes()
+        if summen is not None and summen.get(str(a)) != hashlib.sha256(daten).hexdigest():
+            raise Abgelehnt("Anhang %s wurde nach der Freigabe veraendert; nichts gesendet." % p.name)
+        teil.set_payload(daten)
         encoders.encode_base64(teil)
         teil.add_header("Content-Disposition", "attachment", filename=p.name)
         msg.attach(teil)
@@ -565,16 +595,19 @@ def fenster_ohne_fokus_zeigen(wurzel):
         pass
 
 
-def freigabe_im_fenster(an, cc_liste, betreff, html, anhaenge, sprache, wartezeit=WARTEZEIT, hinweis="", zitat_html=None):
+def freigabe_im_fenster(an, cc_liste, betreff, html, anhaenge, sprache, wartezeit=WARTEZEIT, hinweis="", zitat_html=None, summen=None):
     """Regel 4: Fenster auf dem Bildschirm des Besitzers. Empfänger, Betreff, Text und
     Anhangauswahl sind dort änderbar; Offenlegung, CC des Besitzers und Signatur nicht.
     zitat_html (nur bei --antwort-auf): der bisherige Verlauf, unter der Signatur als fester,
     nicht bearbeitbarer Text gezeigt und beim Senden unverändert an den Körper angehängt.
+    summen: Prüfsummen der Anhänge beim Öffnen; ist ein Anhang beim Klick anders, geht nichts hinaus, das Fenster
+    sagt es, und erst ein zweiter Klick gibt den neuen Stand frei.
     Gibt (wahl, an, cc_liste, betreff, html, anhaenge, text) zurück; wahl ist "senden",
     "abbrechen" oder "zeit"."""
     try:
         import tkinter as tk
         from tkinter import ttk, scrolledtext
+        tk.Tk.readprofile = lambda *_: None  # sonst führt tkinter .Tk.py und .Tk.tcl aus HOME oder dem Arbeitsordner aus
         wurzel = tk.Tk()
         wurzel.withdraw()
     except Exception as e:  # kein Bildschirm (Kopflos, Remote): kein Versand
@@ -642,7 +675,7 @@ def freigabe_im_fenster(an, cc_liste, betreff, html, anhaenge, sprache, wartezei
         ttk.Label(rahmen, text="Bisheriger Verlauf (fest, wird nach der Signatur angehängt):", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 2))
         zitat_box = scrolledtext.ScrolledText(rahmen, wrap="word", font=("Segoe UI", 9), height=6, takefocus=0)
         zitat_box.pack(fill="both")
-        zitat_box.insert("1.0", nur_text(zitat_html))
+        zitat_box.insert("1.0", html_zu_text(zitat_html))   # mit Linkzielen
         zitat_box.configure(state="disabled", background="#F4F4F0", foreground="#4A5164")
 
     def aktueller_stand():
@@ -658,7 +691,7 @@ def freigabe_im_fenster(an, cc_liste, betreff, html, anhaenge, sprache, wartezei
         g += finde_sperrbegriffe(betreff_neu, html_neu, anh_neu)
         material = pruefmaterial(betreff_neu, html_neu, anh_neu)
         g += ["%s (%s): %s" % (wo, art, fund) for wo, art, fund in finde_kennnummern(material)]
-        hart = ["%s (%s): %s" % (wo, art, fund) for wo, art, fund in finde_zugangsdaten(material)]
+        hart = ["%s (%s): %s" % (wo, art, fund) for wo, art, fund in finde_zugangsdaten(material + link_material(html_neu, zitat_html))]
         return g, hart
 
     def markiere(treffer):
@@ -726,6 +759,16 @@ def freigabe_im_fenster(an, cc_liste, betreff, html, anhaenge, sprache, wartezei
         g, hart = pruefe_und_zeige()
         if hart or (g and not geprueft.get()):
             return
+        if summen is not None:
+            try:
+                anders = geaenderte_anhaenge(anh_neu, summen)
+            except OSError as e:
+                achtung_var.set("Achtung: Ein Anhang ist nicht mehr lesbar (%s). Nichts gesendet." % e)
+                return
+            if anders:
+                achtung_var.set("Achtung: Anhang seit dem Öffnen des Fensters geändert: " + ", ".join(pathlib.Path(a).name for a in anders)
+                                + ". Nichts gesendet. Bitte nochmals öffnen und prüfen, danach erneut auf Senden klicken.")
+                return
         uebernehmen("senden")
 
     ttk.Button(knoepfe, text="Abbrechen (verwerfen)", takefocus=0, command=lambda: uebernehmen("abbrechen")).pack(side="right", padx=(6, 0))
@@ -828,16 +871,22 @@ def freigabe_durchlaufen(an, cc_liste, betreff, html_pfad, anhaenge, sprache, wa
                           zitat_html=None, antwort_auf=None):
     """Fenster zeigen, nach der Wahl des Besitzers senden (mit seinen Änderungen aus dem Fenster);
     bei Zeitablauf Paket ablegen. Gibt (wahl, meldung, kennung)."""
-    html = pathlib.Path(html_pfad).read_text(encoding="utf-8")
+    # Angezeigt und gesendet wird derselbe bereinigte Stand (Regel 8)
+    html, entfernt = bereinige_html(pathlib.Path(html_pfad).read_text(encoding="utf-8"))
+    zitat_html = bereinige_html(zitat_html)[0] if zitat_html else zitat_html
+    betreff = ohne_unsichtbare_zeichen(betreff)
+    zusatz = ("Aus dem Entwurf entfernt, weil hier nicht sichtbar: %s." % ", ".join(entfernt)) if entfernt else ""
+    summen = anhang_summen(anhaenge)
     sprache = sprache or erkenne_sprache(html)
     wahl, an, cc_liste, betreff, html, anhaenge, text = freigabe_im_fenster(an, cc_liste, betreff, html, anhaenge, sprache,
-                                                                              wartezeit, hinweis, zitat_html)
+                                                                              wartezeit, " ".join(x for x in (hinweis, zusatz) if x), zitat_html, summen=summen)
     if wahl == "senden":
         koerper = koerper_final(html, sprache)
         if zitat_html:
             koerper += "\n" + zitat_html
         kopf = antwort_auf or {}
-        msg = mime(an, cc_liste, betreff, koerper, anhaenge, in_reply_to=kopf.get("in_reply_to"), references=kopf.get("references"))
+        msg = mime(an, cc_liste, betreff, koerper, anhaenge, in_reply_to=kopf.get("in_reply_to"), references=kopf.get("references"),
+                   summen=summen)
         mid = _sende_roh(msg, thread_id=kopf.get("thread_id"))
         return wahl, "OK gesendet an %s, CC %s, Betreff %r, %d Anhang/Anhaenge, Gmail-ID %s (im Fenster freigegeben)" % (
             an, ", ".join(cc_liste), betreff, len(anhaenge), mid), kennung

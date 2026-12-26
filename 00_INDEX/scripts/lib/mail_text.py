@@ -6,6 +6,7 @@ reine Text- und Adressumwandlung.
 
 import re
 import html as htmlmod
+from html.parser import HTMLParser
 from email.utils import getaddresses, parseaddr, formataddr
 
 _BQ_START = "\x01BQ\x01"
@@ -26,6 +27,105 @@ def sichtbar_html(html):
     # ein Zitatblock kann ein ganzes fremdes Dokument enthalten, und dann laege alles vor und
     # nach dessen body ausserhalb des Treffers.
     return re.sub(r"(?is)<\s*/?\s*(html|body)\b[^>]*>|<!DOCTYPE[^>]*>", " ", html)
+
+
+# ---------------------------------------------------------------- Gesendet wird nur, was sichtbar ist
+# Seit 7.0: Kommentare, Bildadressen, Attribute und Links ohne Anführungszeichen gingen hinaus, ohne im Freigabefenster
+# zu stehen. Das Fenster arbeitet deshalb auf dem Ergebnis von bereinige_html.
+
+_ERLAUBTE_TAGS = set("p br div span b strong i em u s sub sup small ul ol li table thead tbody tfoot tr td th caption a h1 h2 h3 h4 h5 h6 "
+                     "blockquote hr pre code center font".split())
+_LEERE_TAGS = {"br", "hr"}
+_MASS_ATTRIBUTE = {"align", "valign", "width", "height", "border", "cellpadding", "cellspacing", "colspan", "rowspan", "bgcolor", "color", "size"}
+_STIL = re.compile(r"^(color|background(-color)?|border(-(top|bottom|left|right|color|width|style|collapse|spacing|radius))?|padding(-(top|bottom|left|right))?"
+                   r"|margin(-(top|bottom|left|right))?|font(-(size|weight|style|family))?|line-height|text-align|text-decoration|vertical-align"
+                   r"|(max-|min-)?width|white-space|list-style(-type)?)$")
+_WERT = re.compile(r"^(#[0-9a-f]{3,8}|-?\d{0,4}(\.\d{1,4})?(px|pt|em|ex|rem|%)?)$")
+_WORTE = set("solid dashed dotted double none auto bold bolder normal italic underline line-through left right center justify top middle bottom baseline collapse "
+             "separate nowrap pre pre-wrap smaller larger small medium large inherit transparent black white gray grey silver red green blue navy orange "
+             "yellow disc circle square decimal arial helvetica calibri verdana georgia tahoma sans-serif serif monospace consolas segoe ui courier new "
+             "times roman aptos".split())
+# Zeichen, die niemand sieht: Nullbreite, Leserichtung, weiches Trennzeichen, Unicode-Etiketten
+_UNSICHTBARE_ZEICHEN = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
+
+
+def ohne_unsichtbare_zeichen(text):
+    return _UNSICHTBARE_ZEICHEN.sub("", text or "")
+
+
+def _wert_ok(wert):
+    teile = [t for t in re.split(r"[\s,]+", (wert or "").lower().replace('"', "").replace("'", "")) if t]
+    return bool(teile) and len(teile) <= 8 and all(_WERT.match(t) or t in _WORTE for t in teile)
+
+
+class _Reiniger(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.aus, self.link_offen, self.weg = [], False, []
+
+    def _melde(self, was):
+        if was not in self.weg:
+            self.weg.append(was)
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in _ERLAUBTE_TAGS:
+            if tag not in ("html", "body", "tbody", "o:p"):
+                self._melde({"img": "Bild"}.get(tag, "<%s>" % tag[:20]))
+            return
+        werte = []
+        if tag == "a":
+            if self.link_offen:                       # html_zu_text zeigt nur geschlossene Links
+                self.aus.append("</a>")
+            ziel = next((v for n, v in attrs if n == "href" and v), "")
+            ziel = re.sub(r"\s+", "", ohne_unsichtbare_zeichen(ziel))
+            self.link_offen = bool(re.match(r"(?i)(https?://|mailto:)", ziel))
+            if not self.link_offen:
+                if ziel:
+                    self._melde("Link mit unbekannter Art")
+                return
+            werte.append(("href", ziel))
+        for n, v in attrs:
+            if n == "style":
+                stil = [(p.split(":", 1)[0].strip().lower(), p.split(":", 1)[1].strip()) for p in (v or "").split(";") if ":" in p]
+                stil = ["%s:%s" % (a, b) for a, b in stil if _STIL.match(a) and _wert_ok(b)]
+                if stil:
+                    werte.append(("style", ";".join(stil)))
+            elif n in _MASS_ATTRIBUTE and _wert_ok(v):
+                werte.append((n, v))
+        self.aus.append("<%s%s>" % (tag, "".join(' %s="%s"' % (n, htmlmod.escape(v, quote=True)) for n, v in werte)))
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            if not self.link_offen:
+                return
+            self.link_offen = False
+        if tag in _ERLAUBTE_TAGS and tag not in _LEERE_TAGS:
+            self.aus.append("</%s>" % tag)
+
+    def handle_data(self, data):
+        self.aus.append(htmlmod.escape(ohne_unsichtbare_zeichen(data), quote=False))
+
+    def handle_comment(self, data):
+        self._melde("Kommentar")
+
+
+def bereinige_html(html):
+    """(html, entfernt): nur Text, Links auf http, https und mailto und schlichte Formatierung. Alles, was html_zu_text nicht
+    zeigen kann (Kommentare, Bilder, fremde Attribute, unsichtbare Zeichen), fällt weg; entfernt nennt die Arten."""
+    html = html or ""
+    r = _Reiniger()
+    if "<!--" in html:
+        r._melde("Kommentar")
+    r.feed(sichtbar_html(html))
+    r.close()
+    if r.link_offen:
+        r.aus.append("</a>")
+    return "".join(r.aus).strip(), r.weg
+
+
+def link_ziele(html):
+    """Alle Linkziele, für die Prüfung auf Zugangsdaten (nur_text zeigt sie nicht)."""
+    return [htmlmod.unescape(z) for z in re.findall(r"(?is)<a\s[^>]*?href=[\"']([^\"']+)", html or "")]
 
 
 def nur_text(html):
