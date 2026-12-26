@@ -2,13 +2,13 @@
 titel: Index-Geruest (mechanisch erzeugt)
 zweck: Vollstaendige, deterministische Baumliste aller Markdown-Dateien im Repo
 type: index-geruest
-erzeugt: 2026-12-26 19:29
+erzeugt: 2026-12-26 19:45
 hinweis: Automatisch erzeugt. Nicht von Hand bearbeiten. Sicherheitsnetz und Delta-Quelle fuer die kuratierten Indizes.
 ---
 
 # Index-Geruest
 
-Mechanisch aus dem Dateisystem erzeugt am 2026-12-26 19:29. Volle Hierarchie, jede real existierende .md-Datei.
+Mechanisch aus dem Dateisystem erzeugt am 2026-12-26 19:45. Volle Hierarchie, jede real existierende .md-Datei.
 Format je Datei: Name | Basis-Beschreibung (erste Ueberschrift) | Groesse | geaendert.
 
 - AGENTS.md | AGENTS.md: Master-Anweisung für Leo | 45.5 KB | 2026-12-26
@@ -24,7 +24,6 @@ Format je Datei: Name | Basis-Beschreibung (erste Ueberschrift) | Groesse | geae
   - githooks\
   - scripts\
     - lib\
-      - __pycache__\
 - 01_Basiskontext\
   - Identity.md | Identity | 1.4 KB | 2026-12-26
   - Persoenlichkeit und Muster.md | Persönlichkeit und Muster | 1.8 KB | 2026-12-26
