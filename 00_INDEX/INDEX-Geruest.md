@@ -2,13 +2,13 @@
 titel: Index-Geruest (mechanisch erzeugt)
 zweck: Vollstaendige, deterministische Baumliste aller Markdown-Dateien im Repo
 type: index-geruest
-erzeugt: 2026-12-26 12:44
+erzeugt: 2026-12-26 12:58
 hinweis: Automatisch erzeugt. Nicht von Hand bearbeiten. Sicherheitsnetz und Delta-Quelle fuer die kuratierten Indizes.
 ---
 
 # Index-Geruest
 
-Mechanisch aus dem Dateisystem erzeugt am 2026-12-26 12:44. Volle Hierarchie, jede real existierende .md-Datei.
+Mechanisch aus dem Dateisystem erzeugt am 2026-12-26 12:58. Volle Hierarchie, jede real existierende .md-Datei.
 Format je Datei: Name | Basis-Beschreibung (erste Ueberschrift) | Groesse | geaendert.
 
 - AGENTS.md | AGENTS.md: Master-Anweisung für Leo | 45.5 KB | 2026-12-26
@@ -33,7 +33,7 @@ Format je Datei: Name | Basis-Beschreibung (erste Ueberschrift) | Groesse | geae
   - leo-faktencheck.md | Skill: Leo Faktencheck | 7.3 KB | 2026-12-26
   - leo-first-principles.md | Skill: Leo First Principles | 6.8 KB | 2026-12-26
   - leo-inbox-ingest.md | Skill: Leo Inbox-Ingest | 29.1 KB | 2026-12-26
-  - leo-mechanik-update.md | Skill: Mechanik aktualisieren | 50.4 KB | 2026-12-26
+  - leo-mechanik-update.md | Skill: Mechanik aktualisieren | 50.5 KB | 2026-12-26
   - leo-notiz.md | Skill: Leo Notiz | 6.6 KB | 2026-12-26
   - leo-repo-einhaengen.md | Skill: Leo Repo einhängen | 15.2 KB | 2026-12-26
   - leo-skill-ersteller.md | Skill: Leo Skill-Ersteller | 6.9 KB | 2026-12-26
@@ -54,12 +54,12 @@ Format je Datei: Name | Basis-Beschreibung (erste Ueberschrift) | Groesse | geae
   - Architektur.md | Architektur des KI-Systems | 5.1 KB | 2026-12-26
   - Detailregeln aus AGENTS.md.md | Detailregeln, ausgelagert aus der AGENTS.md | 1.3 KB | 2026-12-26
   - Google-Anbindung.md | Google-Anbindung: Gmail und Drive ohne Connector | 11.6 KB | 2026-12-26
-  - Kern-Dateien.md | Kern-Dateien: was ein Update anfassen darf | 30.9 KB | 2026-12-26
+  - Kern-Dateien.md | Kern-Dateien: was ein Update anfassen darf | 31.3 KB | 2026-12-26
   - Manual.md | Manual: So nutzt du dein KI-System | 5.2 KB | 2026-12-26
   - Modellwahl.md | Modellwahl (Stand: siehe `stand:` im Frontmatter) | 4.8 KB | 2026-12-26
   - Pruefset-Vorlage.md | Prüfset-Vorlage: Regeltreue-Messung | 15.9 KB | 2026-12-26
   - README.md | 10_System | 0.7 KB | 2026-12-26
-  - Technik.md | Technik: Probleme, Lösungen, Begründungen | 12.8 KB | 2026-12-26
+  - Technik.md | Technik: Probleme, Lösungen, Begründungen | 12.9 KB | 2026-12-26
   - Zielsetzung.md | Zielsetzung: Warum dieses System existiert | 3.6 KB | 2026-12-26
   - Regeln\
     - Antworten.md | Regeln: Antworten | 10.1 KB | 2026-12-26

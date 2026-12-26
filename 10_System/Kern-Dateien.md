@@ -19,7 +19,16 @@ Diese Dateien sind Mechanik. Sie sind bei allen Nutzern identisch und sollen es 
 | Datei | Was sie tut |
 |---|---|
 | `AGENTS.md` | Die Arbeitsregeln, die in jeder Antwort wirken, und die Tabelle der Regelmodule (seit 7.0). Enthält bewusst keine Namen und keine Pfade, die aufgelöst werden müssten |
-| `10_System\Regeln\Antworten.md`, `Arbeitsbereich und Sperren.md`, `Bauen und Testen.md`, `Belege und Datenstand.md`, `Dateien ablegen.md`, `Fremde Systeme.md`, `Git.md`, `Grundpflege und Updates.md`, `Skills und Harness.md`, `Suchen und Werkzeuge.md` | Die zehn Regelmodule: der Wortlaut der Regeln, die eine bestimmte Handlung betreffen, gelesen vor dieser Handlung (seit 7.0). Nur diese zehn gehören zum Kern; ein Modul, das du daneben anlegst, gehört dir und wird in `MEIN-SYSTEM.md`, Abschnitt 2 genannt |
+| `10_System\Regeln\Antworten.md` | Das erste der zehn Regelmodule: der Wortlaut der Regeln, die eine bestimmte Handlung betreffen, gelesen vor dieser Handlung (seit 7.0). Nur diese zehn gehören zum Kern; ein Modul, das du daneben anlegst, gehört dir und wird in `MEIN-SYSTEM.md`, Abschnitt 2 genannt |
+| `10_System\Regeln\Arbeitsbereich und Sperren.md` | Regelmodul (seit 7.0) |
+| `10_System\Regeln\Bauen und Testen.md` | Regelmodul (seit 7.0) |
+| `10_System\Regeln\Belege und Datenstand.md` | Regelmodul (seit 7.0) |
+| `10_System\Regeln\Dateien ablegen.md` | Regelmodul (seit 7.0) |
+| `10_System\Regeln\Fremde Systeme.md` | Regelmodul (seit 7.0) |
+| `10_System\Regeln\Git.md` | Regelmodul (seit 7.0) |
+| `10_System\Regeln\Grundpflege und Updates.md` | Regelmodul (seit 7.0) |
+| `10_System\Regeln\Skills und Harness.md` | Regelmodul (seit 7.0) |
+| `10_System\Regeln\Suchen und Werkzeuge.md` | Regelmodul (seit 7.0) |
 | `00_INDEX\regeln-doppelt.json` | Die Sätze, die absichtlich im Kern und in einem Modul stehen; der Health-Check prüft, dass beide Fassungen gleich sind (seit 7.0) |
 | `10_System\Kern-Dateien.md` | Diese Liste |
 | `02_Skills\leo-mechanik-update.md` | Der Update-Skill selbst |
@@ -72,9 +81,9 @@ Diese Dateien sind Mechanik. Sie sind bei allen Nutzern identisch und sollen es 
 | `00_INDEX\scripts\guard-fremdinhalt-gh-tests.ps1` | Regressionsreihe für das Ziel eines `gh`-Befehls (eigenes oder fremdes Repo, auch ohne genanntes Ziel), 61 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 7.0) |
 | `00_INDEX\scripts\guard-pflichtlektuere.ps1` | Pflichtlektüre: hält eine Handlung an, bis das Regelmodul oder die lokale `AGENTS.md` dazu in dieser Session ganz gelesen ist, und eine Schlussantwort mit einem Entwurf an Dritte, bis die Voice-Datei gelesen ist. Eine Sorgfaltspflicht, keine Sicherheitsgrenze: Im Zweifel läuft die Arbeit weiter (seit 7.0) |
 | `00_INDEX\scripts\pflichtlektuere.json` | Regeln der Pflichtlektüre: welche Datei vor welcher Handlung, dazu der Modus `scharf`, `test` oder `aus` (seit 7.0) |
-| `00_INDEX\scripts\guard-pflichtlektuere-tests.ps1` | Regressionsreihe dafür mit nachgebauten Verläufen, 221 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren, mit `-Teil 1` und `-Teil 2` in zwei Hälften (seit 7.0) |
+| `00_INDEX\scripts\guard-pflichtlektuere-tests.ps1` | Regressionsreihe dafür mit nachgebauten Verläufen, 234 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren, mit `-Teil 1` und `-Teil 2` in zwei Hälften (seit 7.0) |
 | `00_INDEX\scripts\eigene-regeln-pruefen.ps1` | Vergleicht nach einem Update Satz für Satz, ob alles noch da ist, was du selbst in deine `AGENTS.md` geschrieben hattest, und nennt den heutigen Ort (Skill `leo-mechanik-update`, Schritt 5c, seit 7.0) |
-| `00_INDEX\scripts\eigene-regeln-pruefen-tests.ps1` | Regressionsreihe dafür mit einem Wegwerf-Repo, 18 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 7.0) |
+| `00_INDEX\scripts\eigene-regeln-pruefen-tests.ps1` | Regressionsreihe dafür mit einem Wegwerf-Repo, 23 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 7.0) |
 | `00_INDEX\scripts\lib\schutzliste.ps1` | Liest die Schutzlisten der eingehängten Repos aus ihrer Fassung auf GitHub und prüft die Pflicht der Firmenschicht (seit 6.0) |
 | `00_INDEX\scripts\pruef-frontmatter.ps1` | Frontmatter-Prüfung nach jedem Schreiben: gibt ungültiges YAML im Frontmatter einer geschriebenen `.md` sofort zur Reparatur zurück und erinnert an `stand:`, wenn das Datum vor heute liegt (Abschnitte 5 und 7, seit 4.9) |
 | `00_INDEX\scripts\lib\frontmatter-pruefung.ps1` | Die Prüfregeln für Frontmatter, gemeinsam für den Hook und den Health-Check (Kategorie `Frontmatter`), damit beide dasselbe melden (seit 4.9) |
@@ -99,7 +108,7 @@ Diese Dateien sind Mechanik. Sie sind bei allen Nutzern identisch und sollen es 
 | `00_INDEX\scripts\weekly-diagnose.ps1` | Unbeaufsichtigte Wochendiagnose; bei jedem Lauf entsteht `10_System\health-check-report.txt`, und diese Berichtsdatei gehört dir (seit 1.19) |
 | `00_INDEX\githooks\pre-commit` | Schutz vor beschädigten Commits und vor Zugangsschlüsseln im Commit, seit 7.0 auch vor einem Grundkontext, der über deine feste Grenze wächst (nur in einer Session deines Agenten) |
 | `00_INDEX\scripts\pre-commit-tests.sh` | Regressionsreihe dafür in einem Wegwerf-Repo, 21 Fälle, Aufruf `sh 00_INDEX/scripts/pre-commit-tests.sh` (seit 6.7) |
-| `00_INDEX\scripts\health-check-tests.ps1` | Regressionsreihe für zwei Stellen im Health-Check (Memory-Ordner, Umlaut im Dateinamen), 6 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.7) |
+| `00_INDEX\scripts\health-check-tests.ps1` | Regressionsreihe für drei Stellen im Health-Check (Memory-Ordner, Umlaut im Dateinamen, Kernliste mit den Regelmodulen), 8 Fälle, unter `pwsh` und mit `-Exe powershell` zu fahren (seit 6.7) |
 | `00_INDEX\githooks\pre-push` | Herausgeber-Gate: läuft vor jedem Push ein Prüfskript, wenn `git config leo.releaseGate` gesetzt ist; ohne den Wert tut der Hook nichts (seit 3.7) |
 | `.gitattributes` | Zeilenenden-Behandlung |
 | `README.md` | Was dieses Grundgerüst ist. Beschreibt die Mechanik, nicht dich |

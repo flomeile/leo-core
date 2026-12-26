@@ -25,7 +25,7 @@
       "name": "git-aendern",
       "abschnitt": true,
       "_muster": "Teilbefehl beginnt mit git und aendert etwas; status, log, diff, fetch, add, show sind frei",
-      "muster": "^\\s*(?:(?:if|then|do|else|time|!|\\(|\\{|&|exec|env|command|nohup|xargs(?:\\s+-\\S+)*|cmd(?:\\.exe)?\\s+/c|eval\\s+[\"']?|\\$\\w+\\s*=)\\s*)*(?:[A-Za-z_]\\w*=\\S*\\s+)*(?:&\\s*)?(?:['\\\"][^'\\\"\\n]*[\\\\/]git(?:\\.exe)?['\\\"]|(?:[^\\s'\\\"]*[\\\\/])?git(?:\\.exe)?)\\s+(?:-C\\s+(?:\\\"[^\\\"]*\\\"|'[^']*'|(?:\\\\ |\\S)+)\\s+|-c\\s+(?:\\\"[^\\\"]*\\\"|'[^']*'|\\S+)\\s+|--?[a-z][\\w-]*(?:=\\S+)?\\s+)*(?:commit|push|merge|rebase|reset|restore|revert|checkout|switch|cherry-pick|clean|rm|mv|stash|branch\\s+-[dDmM]|tag\\s+(?:-d|--delete)|update-ref|worktree\\s+(?:add|remove))(?:[\\s\"']|$)",
+      "muster": "^\\s*(?:(?:if|then|do|else|time|!|\\(|\\{|&|exec|env|command|nohup|xargs(?:\\s+-\\S+)*|cmd(?:\\.exe)?\\s+/c|eval\\s+[\"']?|\\$\\w+\\s*=)\\s*)*(?:[A-Za-z_]\\w*=\\S*\\s+)*(?:&\\s*)?(?:['\\\"][^'\\\"\\n]*[\\\\/]git(?:\\.exe)?['\\\"]|(?:[^\\s'\\\"]*[\\\\/])?git(?:\\.exe)?)\\s+(?:-c\\s+(?:\"[^\"]*\"|'[^']*'|\\\\[\\s\"']|[^\\s\"'])+\\s+|--?(?!c\\s)[a-z][\\w-]*(?:=(?:\"[^\"]*\"|'[^']*'|\\\\[\\s\"']|[^\\s\"'])+)?\\s+)*(?:commit|push|merge|rebase|reset|restore|revert|checkout|switch|cherry-pick|clean|rm|mv|stash|branch\\s+-[dDmM]|tag\\s+(?:-d|--delete)|update-ref|worktree\\s+(?:add|remove))(?:[\\s\"']|$)",
       "ausser": "\\s--(?:dry-run|help)(?:\\s|$)|\\sstash\\s+list",
       "pflicht": [
         "10_System/Regeln/Git.md"

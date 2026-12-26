@@ -9,9 +9,9 @@
 # Das ist eine Sorgfaltspflicht, keine Sicherheitsgrenze: Im Zweifel laeuft die Arbeit weiter.
 #   - Eigener Fehler: nur ein Mailversand bleibt gesperrt, alles andere laeuft weiter; der Fehler steht im Protokoll.
 #   - Kein lesbarer Verlauf (Session ohne Transkript, anderes Werkzeug mit eigenem Format): keine Sperre.
-#   - Notausgang: Wurde dieselbe Regel in einer Session schon viermal gesperrt, laesst der fuenfte Versuch durch und
-#     schreibt "notausgang" ins Protokoll; der Health-Check meldet das. Sonst koennte ein Lesen, das diese Sperre nicht
-#     erkennt, die Arbeit ganz anhalten.
+#   - Notausgang: Hat dieselbe Regel in vier Zuegen gesperrt, ohne dass ein Lesen ankam, geht es im fuenften durch, und
+#     "notausgang" steht im Protokoll; der Health-Check meldet das. Sonst koennte ein Lesen, das diese Sperre nicht
+#     erkennt, die Arbeit ganz anhalten. Ein erkanntes Lesen setzt den Zaehler zurueck.
 #   - Fehlt eine Pflichtdatei im Repo (Update nicht fertig, Datei umbenannt), gilt ihre Regel als nicht vorhanden.
 #
 # MODUS (pflichtlektuere.json): scharf = sperrt mit Grund und Weg im Sperrtext; test = protokolliert nur; aus = nichts.
@@ -68,7 +68,7 @@ $maxNeu = 64MB      # mehr neue Transkriptzeilen liest die Sperre nicht; Session
 $maxGanz = 100KB    # Read ohne offset und limit auf groessere Dateien lehnt das Lesewerkzeug ab
 $volleVerben = @('cat', 'type', 'get-content', 'gc')
 $teilVerben = @('head', 'tail', 'sed', 'awk', 'less', 'more')
-$maxSperren = 4     # in so vielen Zuegen sperrt dieselbe Regel je Session, danach greift der Notausgang
+$maxSperren = 4     # in so vielen Zuegen sperrt dieselbe Regel ohne erkanntes Lesen, danach greift der Notausgang
 $maxJeZug = 12      # gleichzeitige Aufrufe eines Zugs zaehlen als eine Sperre, hoechstens so viele
 $istWindows = [IO.Path]::DirectorySeparatorChar -eq [char]92
 $heim = [Environment]::GetFolderPath('UserProfile')
@@ -753,6 +753,7 @@ try {
     $urteile = if ($istStop) { @(foreach ($r in $antwortRegeln) { if (-not @($r.statt | Where-Object { $_ -and (Get-Lesestatus $_.ToLowerInvariant() $stand $k).status -eq 'voll' }).Count) { Get-RegelUrteil $r 'antwort' $stand $k (-not $scharf) } }) } else { @(Get-Urteile $name $ein.tool_input $stand $k (-not $scharf)) }
     $urteile = @($urteile | Where-Object { $_ })
     $sperre = @($urteile | Where-Object { -not $_.gelesen })
+    foreach ($u in @($urteile | Where-Object { $_.gelesen })) { $schl = $u.regel + '|' + $u.pflicht; $stand.sperren.Remove($schl); $stand.sperrZug.Remove($schl) }
     if ($scharf -and $sperre.Count) {
         foreach ($u in $sperre) {
             $schl = $u.regel + '|' + $u.pflicht

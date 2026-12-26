@@ -149,12 +149,17 @@ foreach ($f in @(
     @('Bash', 'bash -c "git push"'), @('Bash', 'git status -sb; git add a.md; git commit --dry-run; git commit -m x -- a.md'), @('Bash', '/usr/bin/git rm a.md'), @('Bash', 'git --no-pager stash'), @('Bash', 'gh pr create --title x'),
     @('PowerShell', "git -C `"$repo`" commit -m 'x' -- a.md"), @('PowerShell', '& "C:\Program Files\Git\cmd\git.exe" reset --hard'), @('PowerShell', 'foreach ($f in $l) { git restore $f }'),
     @('PowerShell', "git commit -m @'`nZeile`n'@ -- a.md"), @('PowerShell', 'pwsh -NoProfile -Command "git merge x"'), @('PowerShell', 'git branch -D alt'), @('Bash', 'env git push'), @('Bash', 'command git commit -m x -- a.md'), @('Bash', 'eval "git push"'), @('Bash', 'ls a | xargs git rm'),
-    @('PowerShell', 'cmd /c git push'), @('PowerShell', '$x = git push 2>&1'), @('Bash', 'git tag -d v1'), @('Bash', 'git update-ref -d refs/heads/x'))) { Soll ($f[0] + ': ' + ($f[1].Replace($repo, '<repo>').Replace($R, '<repo>') -split "`n")[0]) $f[0] (B $f[1]) 'Git' }
+    @('PowerShell', 'cmd /c git push'), @('PowerShell', '$x = git push 2>&1'), @('Bash', 'git tag -d v1'), @('Bash', 'git update-ref -d refs/heads/x'),
+    @('PowerShell', 'git -C D:\Ordner\ commit -m x'), @('Bash', 'git --work-tree="/x/a b" commit -m x'), @('Bash', 'git -c "a=b c" -c x=''y z'' push'), @('Bash', 'git -C /x/a\ b push'), @('Bash', 'git -p merge x'))) { Soll ($f[0] + ': ' + ($f[1].Replace($repo, '<repo>').Replace($R, '<repo>') -split "`n")[0]) $f[0] (B $f[1]) 'Git' }
 foreach ($f in @(
     @('Bash', 'git status -sb && git log -1 && git diff HEAD'), @('Bash', 'git fetch origin; git branch -vv'), @('Bash', 'git add -- a.md'), @('Bash', 'grep -rn "git commit" .'), @('Bash', 'echo "vor git push lesen"'),
-    @('Bash', 'git log --grep "revert" -5'), @('Bash', 'git show HEAD:commit.md'), @('Bash', 'git commit --help'), @('Bash', 'git log -- push'), @('Bash', 'gh pr view 3'), @('PowerShell', "Select-String -Path a.md -Pattern 'git reset'"), @('PowerShell', 'git stash list'))) { Frei ($f[0] + ': ' + $f[1]) $f[0] (B $f[1]) }
+    @('Bash', 'git log --grep "revert" -5'), @('Bash', 'git show HEAD:commit.md'), @('Bash', 'git commit --help'), @('Bash', 'git log -- push'), @('Bash', 'git -C commit status'), @('Bash', 'gh pr view 3'), @('PowerShell', "Select-String -Path a.md -Pattern 'git reset'"), @('PowerShell', 'git stash list'))) { Frei ($f[0] + ': ' + $f[1]) $f[0] (B $f[1]) }
 
 Warte
+# Viele Optionen: Jede verdoppelte frueher die Zahl der Wege im Muster, zwanzig brauchten neun Sekunden
+$rxGit = [string](@($cfg.befehle | Where-Object { $_.name -eq 'git-aendern' })[0].muster)
+$lang = @(foreach ($o in '-c x ', '-c "a=b" ', '-C /a/b ', '--no-pager ', '--x="a" ') { $u = [Diagnostics.Stopwatch]::StartNew(); $null = ('git ' + ($o * 25) + 'zzz') -match $rxGit; if ($u.ElapsedMilliseconds -gt 500) { "$o$($u.ElapsedMilliseconds) ms" } })
+Pruefe 'Muster fuer Git bleibt bei 25 Optionen schnell' ($rxGit -and -not $lang.Count) ($lang -join ', ')
 "3 Fremde Systeme"
 Soll 'Tabelle abrufen' 'Bash' (B 'python 00_INDEX/scripts/lib/google-sheets-fetch.py --id x') 'Fremde Systeme'
 Soll 'nach einem Trennzeichen' 'Bash' (B "cd `"$R`"; X=1 python 00_INDEX/scripts/lib/google-sheets-fetch.py --id x") 'Fremde Systeme'
@@ -290,6 +295,13 @@ $folge = @(1..6 | ForEach-Object { [string]((Hook 'Bash' $c @() @{} @() $tp $sid
 Pruefe 'sechs Aufrufe in einem Zug: alle gesperrt' (($folge -join ',') -eq 'True,True,True,True,True,True') ($folge -join ',')
 $folge = @(foreach ($z in 'msg_b', 'msg_c', 'msg_d', 'msg_e') { [IO.File]::AppendAllText($tp, (Zug $z) + "`n", $utf8); [string]((Hook 'Bash' $c @() @{} @() $tp $sid).grund -ne '') })
 Pruefe 'drei weitere Zuege gesperrt, im fuenften geht es durch' (($folge -join ',') -eq 'True,True,True,False') ($folge -join ',')
+# Wer nach jeder Verdichtung neu liest, braucht den Notausgang nicht: Ein erkanntes Lesen setzt den Zaehler zurueck
+$tp = Transkript @($START); $sid = 'runde-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
+$folge = @(foreach ($i in 1..6) {
+    [IO.File]::AppendAllText($tp, (Zug "msg_r$i") + "`n", $utf8); $zu = (Hook 'Bash' $c @() @{} @() $tp $sid).grund -ne ''
+    [IO.File]::AppendAllText($tp, (Z 'Read' @{ file_path = (P $git) }) + "`n", $utf8); $auf = (Hook 'Bash' $c @() @{} @() $tp $sid).grund -eq ''
+    [IO.File]::AppendAllText($tp, $KOMPAKT + "`n", $utf8); [string]($zu -and $auf) })
+Pruefe 'sechs Runden mit Lesen und Verdichtung: jedes Mal gesperrt, dann frei' (($folge -join ',') -eq 'True,True,True,True,True,True') ($folge -join ',')
 $h = Hook 'Bash' $c @() @{} @() (Join-Path $basis 'gibt-es-nicht.jsonl')
 Pruefe 'Session ohne Transkript: frei' ($h.code -eq 0 -and $h.grund -eq '') $h.grund
 $h = Hook 'Bash' $c @() @{} @() (Transkript @('{"record":"message","role":"assistant","text":"anderes Format"}'))

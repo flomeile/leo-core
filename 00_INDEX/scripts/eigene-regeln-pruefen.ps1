@@ -10,7 +10,7 @@
 # AUFRUF im Repo, immer mit dem Commit von vor dem Update; die Version steht in dessen MEIN-SYSTEM.md:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File 00_INDEX\scripts\eigene-regeln-pruefen.ps1 -Stand <Commit aus Schritt 1>
 #   ... -Von v6.7     wenn die Version dort nicht lesbar ist
-# Ohne -Stand gilt HEAD. Traegt der Stand schon die neue AGENTS.md (nach dem Commit, oder ein automatisches Backup lief
+# Ohne -Stand gilt HEAD. Traegt der Stand schon die Version der neuen AGENTS.md (nach dem Commit, oder ein Backup lief
 # mitten im Update), gaebe es nichts zu vergleichen; dann endet das Skript mit 2 statt mit einem falschen "alles da".
 # Der Abschnitt 3 der MEIN-SYSTEM.md zaehlt nicht als Fundort: Dort steht nur, WAS angepasst ist, es wirkt nicht als Regel.
 # Exitcode: 0 nichts fehlt, 1 mindestens ein eigener Satz fehlt, 2 nicht pruefbar.
@@ -48,9 +48,6 @@ function Get-Saetze([string]$t) {
 }
 
 $rxVersion = '(?m)^\|\s*Eingespielte Version\s*\|\s*v?(\d+\.\d+)\s*\|'
-$msPfad = Join-Path $Repo 'MEIN-SYSTEM.md'
-$msHeute = if (Test-Path -LiteralPath $msPfad) { [System.IO.File]::ReadAllText($msPfad, $utf8) } else { '' }
-$heuteVon = if ($msHeute -match $rxVersion) { 'v' + $Matches[1] } else { '' }
 if (-not $Von) {
     $ms = Get-GitText $Stand 'MEIN-SYSTEM.md'
     if ($ms -and $ms -match $rxVersion) { $Von = 'v' + $Matches[1] }
@@ -60,9 +57,13 @@ $damals = Get-GitText $Von 'AGENTS.md'
 $vorher = Get-GitText $Stand 'AGENTS.md'
 if ($null -eq $damals) { "Nicht pruefbar: Die AGENTS.md der Version $Von ist nicht erreichbar (git fetch upstream --tags)."; exit 2 }
 if ($null -eq $vorher) { "Nicht pruefbar: Im Stand $Stand liegt keine AGENTS.md."; exit 2 }
-$rxGeteilt = '10_System[\\/]Regeln[\\/]'   # nennt Regelmodule, also eine geteilte AGENTS.md (ab 7.0)
-$neuerStand = ($vorher -match $rxGeteilt -and $damals -notmatch $rxGeteilt) -or ($vorher -match $rxGeteilt -and -not $PSBoundParameters.ContainsKey('Stand') -and $Von -eq $heuteVon)
-if ($neuerStand) { "Nicht pruefbar: Der Stand $Stand traegt schon die neue AGENTS.md. Mit -Stand <Commit von vor dem Update> erneut ausfuehren."; exit 2 }
+# Verglichen wird die Zeile version: im Kopf der AGENTS.md; jede Fassung des Grundgeruests traegt ihre eigene.
+$rxKopf = '(?m)^version:[ \t]*(\S+)'
+$agHeute = Join-Path $Repo 'AGENTS.md'
+$vHeute = if (Test-Path -LiteralPath $agHeute) { [regex]::Match([System.IO.File]::ReadAllText($agHeute, $utf8), $rxKopf).Groups[1].Value } else { '' }
+$vStand = [regex]::Match($vorher, $rxKopf).Groups[1].Value
+if (-not $vStand -or -not $vHeute) { "Nicht pruefbar: Im Kopf der AGENTS.md (heute oder im Stand $Stand) fehlt die Zeile version:. Trag sie ein und fuehre das Skript erneut aus."; exit 2 }
+if ($vStand -eq $vHeute) { "Nicht pruefbar: Die AGENTS.md traegt heute dieselbe Version $vHeute wie im Stand $Stand. Ist das Update schon eingespielt, mit -Stand <Commit von vor dem Update> erneut ausfuehren."; exit 2 }
 
 $orte = @('AGENTS.md', 'MEIN-SYSTEM.md')
 $modulOrdner = Join-Path (Join-Path $Repo '10_System') 'Regeln'
@@ -75,22 +76,30 @@ foreach ($o in $orte) {
     if ($o -eq 'MEIN-SYSTEM.md') { $t = [regex]::Replace($t, '(?ms)^## 3\..*?(?=^## |\z)', '') }
     $heute[$o] = Get-Glatt $t
 }
+# Stand der Satz schon vor dem Update auch in einer lokalen AGENTS.md, belegt sie nicht, dass er im Kern noch da ist.
+$lokalVorher = @{}
+foreach ($o in @($heute.Keys | Where-Object { $_ -like '*/AGENTS.md' })) { $lokalVorher[$o] = Get-Glatt ([string](Get-GitText $Stand $o)) }
+$kurzBis = 20   # ein so kurzer Eintrag kann zufaellig anderswo stehen
 
 $damalsGlatt = Get-Glatt $damals; $vorherGlatt = Get-Glatt $vorher
 $eigene = @(Get-Saetze $vorher | Where-Object { -not $damalsGlatt.Contains($_) } | Select-Object -Unique)
 $weg = @(Get-Saetze $damals | Where-Object { -not $vorherGlatt.Contains($_) } | Select-Object -Unique)
 
-$fehlt = 0
+$fehlt = 0; $kurz = 0; $wieder = 0
 if (-not $eigene.Count) { "Keine eigenen Saetze in der AGENTS.md vor dem Update (Stand $Stand, verglichen mit $Von)." }
 foreach ($s in $eigene) {
-    $in = @($heute.Keys | Where-Object { $heute[$_].Contains($s) })
-    if ($in.Count) { "steht in $($in -join ', '): $s" } else { $fehlt++; "FEHLT: $s" }
+    $in = @($heute.Keys | Where-Object { $heute[$_].Contains($s) -and -not ($lokalVorher.ContainsKey($_) -and $lokalVorher[$_].Contains($s)) })
+    if (-not $in.Count) { $fehlt++; "FEHLT: $s" }
+    elseif ($s.Length -lt $kurzBis) { $kurz++; "KURZ, sieh selbst nach, ob es dieser Eintrag ist ($($in -join ', ')): $s" }
+    else { "steht in $($in -join ', '): $s" }
 }
 foreach ($s in $weg) {
     $in = @($heute.Keys | Where-Object { $heute[$_].Contains($s) })
-    if ($in.Count) { "vom Besitzer geloescht oder umformuliert, steht wieder in $($in -join ', '): $s" }
+    if ($in.Count) { $wieder++; "vom Besitzer geloescht oder umformuliert, steht wieder in $($in -join ', '): $s" }
 }
 ""
+if ($wieder) { "$wieder Saetze, die der Besitzer geloescht oder umformuliert hatte, stehen wieder da (oben): am neuen Ort nachziehen." }
+if ($kurz) { "$kurz kurze Eintraege selbst nachsehen (oben)." }
 if ($fehlt) { "$fehlt von $($eigene.Count) eigenen Saetzen FEHLEN."; exit 1 }
 "Alle $($eigene.Count) eigenen Saetze sind noch da."
 exit 0
