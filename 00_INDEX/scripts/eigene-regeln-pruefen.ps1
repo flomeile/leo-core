@@ -67,6 +67,7 @@ if ($neuerStand) { "Nicht pruefbar: Der Stand $Stand traegt schon die neue AGENT
 $orte = @('AGENTS.md', 'MEIN-SYSTEM.md')
 $modulOrdner = Join-Path (Join-Path $Repo '10_System') 'Regeln'
 $orte += @(Get-ChildItem -LiteralPath $modulOrdner -Filter '*.md' -File -ErrorAction SilentlyContinue | ForEach-Object { '10_System/Regeln/' + $_.Name })
+$orte += @(Get-ChildItem -LiteralPath $Repo -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + '/AGENTS.md' })   # Themenordner
 $heute = [ordered]@{}
 foreach ($o in $orte) {
     $p = Join-Path $Repo $o; if (-not (Test-Path -LiteralPath $p)) { continue }

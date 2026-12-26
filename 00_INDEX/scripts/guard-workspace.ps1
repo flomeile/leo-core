@@ -469,9 +469,9 @@ if ($tool -in @("Bash", "PowerShell")) {
     # Ausnahme auf, weil dann nicht sicher ist, wo ein Befehl endet.
     $zitatRx = '"[^"\r\n]*"|''[^''\r\n]*'''
     $nurLesenRx = '^\s*(?:cat|head|tail|wc|diff|cmp|stat|ls|dir|grep|egrep|rg|findstr|jq|cut|tr|uniq(?=(?:\s+-[cdiu]+)*\s*$)|sha256sum|md5sum|test|type|sed\s+-n\s+(?:''(?:[0-9$]+|/[^/\\"'']*/)(?:,(?:[0-9$]+|/[^/\\"'']*/))?p''|"[0-9,]+p"|[0-9,]+p)(?=\s)(?!.*\s-)|git\s+(?:-C\s+(?:"[^"]*"|''[^'']*''|\S+)\s+)?(?:log|show|diff|status|blame|grep|ls-files|rev-parse|branch\s+-vv(?=\s*$))|Get-Content|gc|Get-ChildItem|gci|Get-Item|Test-Path|Select-String|sls|Select-Object|Measure-Object|Sort-Object|Format-Table|Format-List|Out-String|Get-FileHash|Compare-Object)(?:\.exe)?(?=\s|$)'
-    if ($cmdN -notmatch '\\["'']' -and [regex]::Replace($cmdN, $zitatRx, '') -notmatch '["'']') {
-        # Eine fortgesetzte Zeile ist ein Befehl: Sonst las sich "cp -r \" mit "test D:/ziel" darunter als Lesebefehl test.
-        $cmdN = [regex]::Replace($cmdN, '[\\`]\r?\n', ' ')
+    # Endet eine Zeile auf \ oder `, gilt die Ausnahme fuer den ganzen Befehl nicht: Ob das Zeichen fortsetzt ("cp -r \" und
+    # darunter "test D:/ziel") oder nicht ("dir Ordner\" und darunter ein Copy-Item), haengt von der Shell und vom Ort ab.
+    if ($cmdN -notmatch '\\["'']' -and $cmdN -notmatch '[\\`][ \t]*[\r\n]' -and [regex]::Replace($cmdN, $zitatRx, '') -notmatch '["'']') {
         $cmdN = [regex]::Replace($cmdN, '(?:"[^"\r\n]*"|''[^''\r\n]*''|[^"'';&\r\n])+', {
             param($m)
             $teil = $m.Value

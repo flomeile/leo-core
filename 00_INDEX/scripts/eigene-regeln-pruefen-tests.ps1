@@ -63,6 +63,14 @@ try {
     $r = Lauf
     Pruefe '7b in Abschnitt 2: da' ($r.code -eq 0) $r.out
 
+    # Umgezogen in die lokale AGENTS.md eines Themenordners: zaehlt als Fundort
+    Schreibe 'MEIN-SYSTEM.md' "| Eingespielte Version | 2.0 |`n`n## 2. Regeln`n`nleer`n"
+    Schreibe '20_Test/AGENTS.md' "# Rolle: Tester`n`nSonntags wird nicht committet.`n"
+    $r = Lauf
+    Pruefe '7c in der lokalen AGENTS.md: da' ($r.code -eq 0 -and $r.out -match 'steht in 20_Test/AGENTS.md: Sonntags') $r.out
+    Remove-Item -LiteralPath (Join-Path $k '20_Test/AGENTS.md') -Force
+    Schreibe 'MEIN-SYSTEM.md' "| Eingespielte Version | 2.0 |`n`n## 2. Regeln`n`nSonntags wird nicht committet.`n`n## 3. Gebaut`n"
+
     G add -- AGENTS.md MEIN-SYSTEM.md 10_System/Regeln/Git.md; G commit -q -m drei
     $r = Lauf @('-Stand', $stand)
     Pruefe '8 nach dem Commit mit -Stand' ($r.code -eq 0 -and $r.out -match 'Alle 3 eigenen') $r.out

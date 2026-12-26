@@ -422,6 +422,11 @@ $neuFaelle += @(
     @{ n = "256 cp fortgesetzt, Quelle heisst test"; erw = "DENY"; tool = "Bash"; cmd = "cp -r \`ntest $fremdS/x" }
     @{ n = "257 Copy-Item fortgesetzt";     erw = "DENY"; tool = "PowerShell"; cmd = "Copy-Item -Recurse ```ntest '$fremdS/x'" }
     @{ n = "258 git grep --open abgekuerzt"; erw = "DENY"; tool = "Bash"; cmd = "git grep --open=`"cp a.md $fremdS/x.md`" x" }
+    # Ein \ oder ` am Zeilenende, das nichts fortsetzt: Der Schreibbefehl darunter bleibt ein eigener Befehl
+    @{ n = "259 dir Ordner\, darunter Copy-Item"; erw = "DENY"; tool = "PowerShell"; cmd = "Get-ChildItem 20_Test\`nCopy-Item a.md '$fremdS/x.md'" }
+    @{ n = "260 Kommentar mit Backtick am Ende"; erw = "DENY"; tool = "PowerShell"; cmd = "Get-Content a.md # x ```r`nCopy-Item a.md '$fremdS/x.md'" }
+    @{ n = "261 Kommentar mit \ am Ende"; erw = "DENY"; tool = "Bash"; cmd = "cat a.md # x \`ncp a.md $fremdS/x.md" }
+    @{ n = "262 doppelter Rueckstrich am Ende"; erw = "DENY"; tool = "Bash"; cmd = "ls 20_Test\\`ncp a.md $fremdS/x.md" }
 )
 if (-not $IsMacOS) {
     $neuFaelle += , @{ n = "199 GNU-sed -i '' und Datei"; erw = "DENY"; tool = "Bash"; cmd = "sed -n -i '' '$fremdG/a.txt'" }
