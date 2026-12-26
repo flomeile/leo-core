@@ -41,6 +41,9 @@ for h in ("<p>Offene <a href='https://x.example/a'>Adresse", "<p>a < b & c</p>",
     pruefe("stabil: " + h[:30], bereinige_html(s)[0] == s and "<!--" not in s, s)
 pruefe("Tabelle bleibt", "<td" in bereinige_html("<table><tr><td>1</td></tr></table>")[0])
 pruefe("Betreff ohne Leserichtungszeichen", ohne_unsichtbare_zeichen("An\u202egebot") == "Angebot")
+pruefe("versteckter Text aus Variantenwählern weg", ohne_unsichtbare_zeichen("An" + "".join(chr(0xE0100 + b) for b in b"geheim") + "\ufe01\u3164\u2800\x07gebot") == "Angebot")
+pruefe("Bildzeichen behält seine Darstellung", ohne_unsichtbare_zeichen("Gruss \u2764\ufe0f\ufe0f a\ufe0f") == "Gruss \u2764\ufe0f a")
+pruefe("Zeilenumbruch und Tabulator bleiben", ohne_unsichtbare_zeichen("a\tb\r\nc") == "a\tb\r\nc")
 pruefe("Linkziele entschlüsselt", link_ziele('<a href="https://x.example/?a=1&amp;b=2">x</a>') == ["https://x.example/?a=1&b=2"],
        link_ziele('<a href="https://x.example/?a=1&amp;b=2">x</a>'))
 

@@ -470,10 +470,12 @@ if ($tool -in @("Bash", "PowerShell")) {
     $zitatRx = '"[^"\r\n]*"|''[^''\r\n]*'''
     $nurLesenRx = '^\s*(?:cat|head|tail|wc|diff|cmp|stat|ls|dir|grep|egrep|rg|findstr|jq|cut|tr|uniq(?=(?:\s+-[cdiu]+)*\s*$)|sha256sum|md5sum|test|type|sed\s+-n\s+(?:''(?:[0-9$]+|/[^/\\"'']*/)(?:,(?:[0-9$]+|/[^/\\"'']*/))?p''|"[0-9,]+p"|[0-9,]+p)(?=\s)(?!.*\s-)|git\s+(?:-C\s+(?:"[^"]*"|''[^'']*''|\S+)\s+)?(?:log|show|diff|status|blame|grep|ls-files|rev-parse|branch\s+-vv(?=\s*$))|Get-Content|gc|Get-ChildItem|gci|Get-Item|Test-Path|Select-String|sls|Select-Object|Measure-Object|Sort-Object|Format-Table|Format-List|Out-String|Get-FileHash|Compare-Object)(?:\.exe)?(?=\s|$)'
     if ($cmdN -notmatch '\\["'']' -and [regex]::Replace($cmdN, $zitatRx, '') -notmatch '["'']') {
+        # Eine fortgesetzte Zeile ist ein Befehl: Sonst las sich "cp -r \" mit "test D:/ziel" darunter als Lesebefehl test.
+        $cmdN = [regex]::Replace($cmdN, '[\\`]\r?\n', ' ')
         $cmdN = [regex]::Replace($cmdN, '(?:"[^"\r\n]*"|''[^''\r\n]*''|[^"'';&\r\n])+', {
             param($m)
             $teil = $m.Value
-            if ($teil -match '[><`{]|\$\(|--out|-OutVariable|-ov\b|-PipelineVariable|-pv\b|\s-i\b' -or $teil -cmatch '\s-O|--open-files|--pre\b') { return $teil }
+            if ($teil -match '[><`{]|\$\(|--out|-OutVariable|-ov\b|-PipelineVariable|-pv\b|\s-i\b' -or $teil -cmatch '\s-O|--open|--pre\b') { return $teil }
             if ([regex]::Replace($teil, $zitatRx, ' ') -match '\(') { return $teil }
             foreach ($glied in [regex]::Matches($teil, '(?:"[^"\r\n]*"|''[^''\r\n]*''|[^"''|])+')) { if ($glied.Value -notmatch $nurLesenRx) { return $teil } }
             return ' '

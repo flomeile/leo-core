@@ -148,7 +148,8 @@ foreach ($f in @(
     @('Bash', 'if true; then git restore a.md; fi'), @('Bash', 'X=1 git checkout -- a.md'), @('Bash', "git commit -m `"`$(cat <<'EOF'`nText mit `"Zitat`"`nEOF`n)`" -- a.md"), @('Bash', "# don't`ngit commit -m x -- a.md"),
     @('Bash', 'bash -c "git push"'), @('Bash', 'git status -sb; git add a.md; git commit --dry-run; git commit -m x -- a.md'), @('Bash', '/usr/bin/git rm a.md'), @('Bash', 'git --no-pager stash'), @('Bash', 'gh pr create --title x'),
     @('PowerShell', "git -C `"$repo`" commit -m 'x' -- a.md"), @('PowerShell', '& "C:\Program Files\Git\cmd\git.exe" reset --hard'), @('PowerShell', 'foreach ($f in $l) { git restore $f }'),
-    @('PowerShell', "git commit -m @'`nZeile`n'@ -- a.md"), @('PowerShell', 'pwsh -NoProfile -Command "git merge x"'), @('PowerShell', 'git branch -D alt'))) { Soll ($f[0] + ': ' + ($f[1].Replace($repo, '<repo>').Replace($R, '<repo>') -split "`n")[0]) $f[0] (B $f[1]) 'Git' }
+    @('PowerShell', "git commit -m @'`nZeile`n'@ -- a.md"), @('PowerShell', 'pwsh -NoProfile -Command "git merge x"'), @('PowerShell', 'git branch -D alt'), @('Bash', 'env git push'), @('Bash', 'command git commit -m x -- a.md'), @('Bash', 'eval "git push"'), @('Bash', 'ls a | xargs git rm'),
+    @('PowerShell', 'cmd /c git push'), @('PowerShell', '$x = git push 2>&1'), @('Bash', 'git tag -d v1'), @('Bash', 'git update-ref -d refs/heads/x'))) { Soll ($f[0] + ': ' + ($f[1].Replace($repo, '<repo>').Replace($R, '<repo>') -split "`n")[0]) $f[0] (B $f[1]) 'Git' }
 foreach ($f in @(
     @('Bash', 'git status -sb && git log -1 && git diff HEAD'), @('Bash', 'git fetch origin; git branch -vv'), @('Bash', 'git add -- a.md'), @('Bash', 'grep -rn "git commit" .'), @('Bash', 'echo "vor git push lesen"'),
     @('Bash', 'git log --grep "revert" -5'), @('Bash', 'git show HEAD:commit.md'), @('Bash', 'git commit --help'), @('Bash', 'git log -- push'), @('Bash', 'gh pr view 3'), @('PowerShell', "Select-String -Path a.md -Pattern 'git reset'"), @('PowerShell', 'git stash list'))) { Frei ($f[0] + ': ' + $f[1]) $f[0] (B $f[1]) }
@@ -245,6 +246,22 @@ foreach ($f in @(
     @('PowerShell', "Get-Content '$git' | Select-String Regel", $false), @('Bash', "cd `$unbekannt && cat '$git'", $false))) {
     Plane ('gelesen' + $(if ($f[2]) { '' } else { ' nein' }) + ': ' + $f[1].Replace($R, '<repo>')) 'Bash' $c @() @((Z $f[0] (B $f[1]))) $(if ($f[2]) { $istFrei } else { $istGesperrt }) 'Git'
 }
+# Ein gescheiterter Aufruf hat nichts gelesen, auch wenn sein Ergebnis erst nach einem Hook-Lauf im Verlauf steht
+function ZId([string]$name, $eingabe, [string]$id) { return ([ordered]@{ type = 'assistant'; isSidechain = $false; message = @{ content = @(@{ type = 'tool_use'; id = $id; name = $name; input = $eingabe }) } } | ConvertTo-Json -Compress -Depth 8) }
+function Erg([string]$id, [string]$text) { return ([ordered]@{ type = 'user'; isSidechain = $false; message = @{ content = @(@{ type = 'tool_result'; tool_use_id = $id; is_error = $true; content = $text }) } } | ConvertTo-Json -Compress -Depth 8) }
+$rd = ZId 'Read' @{ file_path = (P $git) } 'r1'; $ct = ZId 'Bash' (B "cat '$R/$git'; grep x b.md") 'r2'
+foreach ($f in @(
+    @('Read abgelehnt', @($rd, (Erg 'r1' 'Permission to use Read has been denied.')), $false), @('Read gescheitert, dann gelungen', @($rd, (Erg 'r1' 'File does not exist.'), (ZId 'Read' @{ file_path = (P $git) } 'r3')), $true),
+    @('erst gelungen, zweiter Read gescheitert', @((ZId 'Read' @{ file_path = (P $git) } 'r3'), $rd, (Erg 'r1' 'Cancelled')), $true), @('cat abgelehnt', @($ct, (Erg 'r2' 'PreToolUse:Bash hook error: gesperrt')), $false),
+    @('cat findet die Datei nicht', @($ct, (Erg 'r2' "Exit code 1`ncat: ${git}: No such file or directory")), $false), @('cat gelesen, grep ohne Treffer', @($ct, (Erg 'r2' "Exit code 1`nInhalt")), $true))) {
+    Plane $f[0] 'Bash' $c @() $f[1] $(if ($f[2]) { $istFrei } else { $istGesperrt }) 'Git'
+}
+Warte
+$sid = [guid]::NewGuid().ToString('N'); $tp = Transkript @($START, $rd)
+$h = Hook 'Read' @{ file_path = (P $git) } -tp $tp -sid $sid
+[IO.File]::AppendAllText($tp, ((Erg 'r1' 'File does not exist.') + "`n"), $utf8)
+$h = Hook 'Bash' $c -tp $tp -sid $sid
+Pruefe 'Fehlschlag erst nach dem eigenen Hook-Lauf im Verlauf' (Nennt $h.grund $git) $h.grund
 $h = Hook 'Bash' $c @($git) @{} @($KOMPAKT)
 Pruefe 'nach einer Verdichtung wieder gesperrt' (Nennt $h.grund $git) $h.grund
 $h = Hook 'Bash' $c @() @{} @((Z 'Read' @{ file_path = (P $git) } -Seite))

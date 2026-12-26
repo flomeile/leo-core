@@ -419,6 +419,9 @@ $neuFaelle += @(
     @{ n = "252 Semikolon im Zitat";        erw = "DENY"; tool = "Bash"; cmd = "sh -c `"cat a; cp README.md $fremdS/x.md`"" }
     @{ n = "253 Lesen zuerst, dann cp";     erw = "DENY"; tool = "Bash"; cmd = "cat README.md; cp README.md $fremdS/x.md" }
     @{ n = "254 cp auf der zweiten Zeile";  erw = "DENY"; tool = "Bash"; cmd = "cat README.md`ncp README.md $fremdS/x.md" }
+    @{ n = "256 cp fortgesetzt, Quelle heisst test"; erw = "DENY"; tool = "Bash"; cmd = "cp -r \`ntest $fremdS/x" }
+    @{ n = "257 Copy-Item fortgesetzt";     erw = "DENY"; tool = "PowerShell"; cmd = "Copy-Item -Recurse ```ntest '$fremdS/x'" }
+    @{ n = "258 git grep --open abgekuerzt"; erw = "DENY"; tool = "Bash"; cmd = "git grep --open=`"cp a.md $fremdS/x.md`" x" }
 )
 if (-not $IsMacOS) {
     $neuFaelle += , @{ n = "199 GNU-sed -i '' und Datei"; erw = "DENY"; tool = "Bash"; cmd = "sed -n -i '' '$fremdG/a.txt'" }

@@ -46,7 +46,10 @@ _WORTE = set("solid dashed dotted double none auto bold bolder normal italic und
              "yellow disc circle square decimal arial helvetica calibri verdana georgia tahoma sans-serif serif monospace consolas segoe ui courier new "
              "times roman aptos".split())
 # Zeichen, die niemand sieht: Nullbreite, Leserichtung, weiches Trennzeichen, Unicode-Etiketten
-_UNSICHTBARE_ZEICHEN = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
+# Ein Variantenwaehler (FE0E, FE0F) direkt hinter einem Symbol waehlt nur dessen Darstellung und bleibt; jeder andere geht weg.
+_UNSICHTBARE_ZEICHEN = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+                                  "\u2060-\u206f\u2800\u3164\ufe00-\ufe0d\ufeff\uffa0\ufff0-\ufffb\U000e0000-\U000e0fff]"
+                                  "|(?<![\u0023\u002a\u0030-\u0039\u00a9\u00ae\u2010-\u2bff\u3000-\u303f\u3297\u3299\U0001f000-\U0001faff])[\ufe0e\ufe0f]")
 
 
 def ohne_unsichtbare_zeichen(text):

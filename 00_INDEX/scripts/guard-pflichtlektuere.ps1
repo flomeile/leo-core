@@ -293,14 +293,39 @@ function Get-ShellSchreibziele([string]$cmd, [string]$werkzeug, $k) {
 }
 
 # Zustand: lesungen je Pfad mit voll, teil und Bereichen als Text "von-bis" (robust in 5.1 und 7)
-function New-Stand { return @{ offset = [long]0; lesungen = @{}; geprueft = @(); unvollstaendig = $false; kompaktiert = 0; sperren = @{}; verlauf = $false } }
+function New-Stand { return @{ offset = [long]0; lesungen = @{}; geprueft = @(); unvollstaendig = $false; kompaktiert = 0; sperren = @{}; verlauf = $false; offen = @() } }
 
 function Get-Eintrag($stand, [string]$rel) {
     if (-not $stand.lesungen.ContainsKey($rel)) { $stand.lesungen[$rel] = @{ voll = $false; teil = $false; bereiche = @() } }
     return $stand.lesungen[$rel]
 }
 
-function Add-Lesung($name, $eingabe, $stand, $k) {
+# Merkt sich zu einer Lesung ihre Kennung und den Zustand davor, damit ein Fehlschlag sie zuruecknimmt. Der Aufruf selbst
+# steht schon im Verlauf, wenn sein eigener Hook laeuft; sein Ergebnis kommt erst danach.
+function Add-Offen($stand, [string]$id, [string]$rel, [string]$bereich) {
+    if (-not $id) { return }
+    $e = Get-Eintrag $stand $rel
+    $stand.offen = @(@($stand.offen) + @(@{ id = $id; rel = $rel; bereich = $bereich; voll = [bool]$e.voll; teil = [bool]$e.teil }) | Select-Object -Last 40)
+}
+
+# Ein gescheiterter Aufruf hat nichts gelesen: Read immer; ein Shell-Aufruf, wenn er abgelehnt wurde oder die Datei nicht fand.
+# Ein blosser Exitcode zaehlt nicht als Fehlschlag, "cat x; grep y" endet oft mit 1.
+function Undo-Lesung($f, $stand) {
+    $lief = $f.text -match '^\s*(?:<[^>]+>\s*)?Exit code \d+'
+    foreach ($o in @($stand.offen | Where-Object { $_ -and $_.id -eq $f.gescheitert })) {
+        if (-not $stand.lesungen.ContainsKey([string]$o.rel)) { continue }
+        $e = $stand.lesungen[[string]$o.rel]
+        if ($o.bereich) {
+            $weg = $false
+            $e.bereiche = @(foreach ($b in @($e.bereiche)) { if (-not $weg -and $b -eq $o.bereich) { $weg = $true } else { $b } })
+        } elseif (-not $lief -or ($f.text -match '(?i)no such file|cannot find path|does not exist|permission denied' -and $f.text.ToLowerInvariant().Contains(([string]$o.rel).Split('/')[-1]))) {
+            $e.voll = [bool]$o.voll; $e.teil = [bool]$o.teil
+        }
+    }
+    $stand.offen = @($stand.offen | Where-Object { $_ -and $_.id -ne $f.gescheitert })
+}
+
+function Add-Lesung($name, $eingabe, $stand, $k, [string]$id = '') {
     if ($name -eq 'Read' -or $name -eq 'NotebookRead') {
         $rel = Get-Rel ([string](Get-Wert $eingabe.file_path $eingabe.notebook_path)) $k
         if (-not (Test-Relevant $rel $k)) { return }
@@ -311,10 +336,13 @@ function Add-Lesung($name, $eingabe, $stand, $k) {
         }
         $von = if ($hatOffset) { [math]::Max(1, [int]$eingabe.offset) } else { 1 }
         $anz = if ($hatLimit) { [math]::Max(1, [int]$eingabe.limit) } else { 2000 }
+        $bereich = '{0}-{1}' -f $von, ($von + $anz - 1)
+        Add-Offen $stand $id $rel $bereich
         $e = Get-Eintrag $stand $rel
-        $e.bereiche = @($e.bereiche) + @(('{0}-{1}' -f $von, ($von + $anz - 1)))
+        $e.bereiche = @($e.bereiche) + @($bereich)
     } elseif ($name -eq 'Bash' -or $name -eq 'PowerShell') {
         foreach ($l in (Get-ShellLesungen ([string]$eingabe.command) $name $k)) {
+            Add-Offen $stand $id $l.rel ''
             $e = Get-Eintrag $stand $l.rel
             if ($l.art -eq 'voll') { $e.voll = $true } else { $e.teil = $true }
         }
@@ -482,7 +510,7 @@ function Get-Urteile($name, $eingabe, $stand, $k, [bool]$merkeAlle = $true) {
     return $erg
 }
 
-# Ereignisse des Hauptverlaufs in Reihenfolge: tool_use-Bloecke und Kompaktierungsgrenzen.
+# Ereignisse des Hauptverlaufs in Reihenfolge: tool_use-Bloecke, gescheiterte Ergebnisse und Kompaktierungsgrenzen.
 function Get-Ereignisse($zeilen) {
     $script:verlaufErkannt = $false
     $liste = New-Object System.Collections.Generic.List[object]
@@ -490,6 +518,15 @@ function Get-Ereignisse($zeilen) {
         if (-not $zeile) { continue }
         if (-not $script:verlaufErkannt -and $zeile -match '"type":"(?:user|assistant|system)"') { $script:verlaufErkannt = $true }
         if ($zeile.IndexOf('"compact_boundary"') -ge 0 -and $zeile.IndexOf('"type":"system"') -ge 0) { $liste.Add(@{ kompakt = $true }); continue }
+        if ($zeile.IndexOf('"is_error":true') -ge 0 -and $zeile.IndexOf('"tool_result"') -ge 0 -and $zeile.IndexOf('"isSidechain":true') -lt 0) {
+            try { $o = $zeile | ConvertFrom-Json } catch { continue }
+            foreach ($c in @($o.message.content)) {
+                if (-not $c -or $c.type -ne 'tool_result' -or -not $c.is_error -or -not $c.tool_use_id) { continue }
+                $t = if ($c.content -is [string]) { $c.content } else { (@($c.content) | ForEach-Object { [string]$_.text }) -join "`n" }
+                $liste.Add(@{ gescheitert = [string]$c.tool_use_id; text = [string]$t })
+            }
+            continue
+        }
         if ($zeile.IndexOf('"tool_use"') -lt 0 -or $zeile.IndexOf('"type":"assistant"') -lt 0) { continue }
         if ($zeile.IndexOf('"isSidechain":true') -ge 0) { continue }
         try { $o = $zeile | ConvertFrom-Json } catch { continue }
@@ -500,15 +537,15 @@ function Get-Ereignisse($zeilen) {
     return , $liste
 }
 
-function Reset-Kompakt($stand) { $stand.lesungen = @{}; $stand.geprueft = @(); $stand.kompaktiert = [int]$stand.kompaktiert + 1 }
+function Reset-Kompakt($stand) { $stand.lesungen = @{}; $stand.offen = @(); $stand.geprueft = @(); $stand.kompaktiert = [int]$stand.kompaktiert + 1 }
 
 function Invoke-Nachspielen([string]$pfad, $k) {
     $stand = New-Stand
     $urteile = New-Object System.Collections.Generic.List[object]
     foreach ($c in (Get-Ereignisse ([IO.File]::ReadLines($pfad, [Text.Encoding]::UTF8)))) {
-        if ($c -is [hashtable] -and $c.kompakt) { Reset-Kompakt $stand; continue }
+        if ($c -is [hashtable]) { if ($c.kompakt) { Reset-Kompakt $stand } else { Undo-Lesung $c $stand }; continue }
         foreach ($u in (Get-Urteile $c.name $c.input $stand $k $true)) { $urteile.Add($u) }
-        Add-Lesung $c.name $c.input $stand $k
+        Add-Lesung $c.name $c.input $stand $k ([string]$c.id)
     }
     return , $urteile
 }
@@ -516,7 +553,8 @@ function Invoke-Nachspielen([string]$pfad, $k) {
 function Save-Stand($stand, [string]$pfad) {
     $les = @(foreach ($key in $stand.lesungen.Keys) { $e = $stand.lesungen[$key]; [ordered]@{ rel = $key; voll = [bool]$e.voll; teil = [bool]$e.teil; bereiche = @($e.bereiche) } })
     $o = [ordered]@{ offset = $stand.offset; lesungen = $les; geprueft = @($stand.geprueft); unvollstaendig = [bool]$stand.unvollstaendig; kompaktiert = [int]$stand.kompaktiert
-                    sperren = @(foreach ($key in $stand.sperren.Keys) { [ordered]@{ regel = $key; anzahl = [int]$stand.sperren[$key] } }); verlauf = [bool]$stand.verlauf }
+                    sperren = @(foreach ($key in $stand.sperren.Keys) { [ordered]@{ regel = $key; anzahl = [int]$stand.sperren[$key] } }); verlauf = [bool]$stand.verlauf
+                    offen = @(foreach ($x in @($stand.offen)) { if ($x) { [ordered]@{ id = [string]$x.id; rel = [string]$x.rel; bereich = [string]$x.bereich; voll = [bool]$x.voll; teil = [bool]$x.teil } } }) }
     # Erst daneben schreiben, dann ersetzen: Parallele Aufrufe derselben Session laesen sonst eine halbe Datei
     $neu = $pfad + '.' + $PID
     [IO.File]::WriteAllText($neu, ($o | ConvertTo-Json -Compress -Depth 6), (New-Object Text.UTF8Encoding($false)))
@@ -536,6 +574,7 @@ function Read-Stand([string]$pfad) {
     $stand.kompaktiert = [int]$alt.kompaktiert
     foreach ($e in @($alt.sperren)) { if ($e -and $e.regel) { $stand.sperren[[string]$e.regel] = [int]$e.anzahl } }
     $stand.verlauf = [bool]$alt.verlauf
+    $stand.offen = @($alt.offen | Where-Object { $_ })
     return $stand
 }
 
@@ -697,8 +736,8 @@ try {
             $ereignisse = Get-Ereignisse ($text -split "`n")
             if ($script:verlaufErkannt) { $stand.verlauf = $true }
             foreach ($c in $ereignisse) {
-                if ($c -is [hashtable] -and $c.kompakt) { Reset-Kompakt $stand; continue }
-                Add-Lesung $c.name $c.input $stand $k
+                if ($c -is [hashtable]) { if ($c.kompakt) { Reset-Kompakt $stand } else { Undo-Lesung $c $stand }; continue }
+                Add-Lesung $c.name $c.input $stand $k ([string]$c.id)
             }
         }
     }

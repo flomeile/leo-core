@@ -216,6 +216,9 @@ gk_summe() { awk '{print $1}' | git cat-file --batch-check='%(objectsize)' | awk
 gk_wahl() { grep -E "$(printf '\t')(AGENTS\.md|CLAUDE\.md|MEIN-SYSTEM\.md|01_Basiskontext/[^/]+\.md)\$" | grep -v "$(printf '\t')01_Basiskontext/README\.md\$"; }
 if printf '%s\n' "$allstaged" | grep -qE '^(AGENTS\.md|CLAUDE\.md|MEIN-SYSTEM\.md|01_Basiskontext/[^/]+\.md|00_INDEX/grundkontext-grenze\.txt)$'; then
     gk_grenze=$(git show ":00_INDEX/grundkontext-grenze.txt" 2>/dev/null | tr -d '\r' | sed -n 's/^grenze_byte=\([0-9][0-9]*\) *$/\1/p' | head -1)
+    # In einer Claude-Session gilt die kleinere Zahl aus HEAD und Index: Sonst hoebe derselbe Commit die Grenze an, der sie reisst.
+    gk_kopf=$(git show "HEAD:00_INDEX/grundkontext-grenze.txt" 2>/dev/null | tr -d '\r' | sed -n 's/^grenze_byte=\([0-9][0-9]*\) *$/\1/p' | head -1)
+    if [ -n "$CLAUDECODE" ] && [ -n "$gk_kopf" ] && [ -n "$gk_grenze" ] && [ "$gk_kopf" -lt "$gk_grenze" ]; then gk_grenze=$gk_kopf; fi
     if [ -n "$gk_grenze" ]; then
         gk_neu=$(git -c core.quotePath=false ls-files -s 2>/dev/null | gk_wahl | awk '{print $2}' | gk_summe)
         gk_alt=$(git -c core.quotePath=false ls-tree -r HEAD 2>/dev/null | gk_wahl | awk '{print $3}' | gk_summe)

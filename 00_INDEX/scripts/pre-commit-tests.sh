@@ -40,7 +40,10 @@ viel AGENTS.md 12; pruefe "Grundkontext ueber der Grenze, Claude-Session" nein
 viel "01_Basiskontext/Meine Stimme.md" 12; pruefe "ueber der Grenze durch eine Datei mit Leerzeichen" nein
 viel 01_Basiskontext/README.md 40; pruefe "README im Basiskontext zaehlt nicht" ja
 viel 10_System/Modul.md 90; pruefe "Datei ausserhalb des Grundkontexts zaehlt nicht" ja
-viel AGENTS.md 30; neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=500"; pruefe "Grenze im selben Commit erhoeht" ja
+viel AGENTS.md 30; neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=500"; pruefe "Claude hebt die Grenze im selben Commit" nein
+CLAUDECODE=; viel AGENTS.md 30; neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=500"; pruefe "der Besitzer hebt die Grenze" ja
+CLAUDECODE=1; viel AGENTS.md 31; pruefe "danach darf Claude wieder wachsen" ja
+neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=200"; git commit -qm gk2 >/dev/null 2>&1
 CLAUDECODE=; viel AGENTS.md 30; neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=200"; pruefe "ausserhalb von Claude nur ein Hinweis" ja
 viel AGENTS.md 60; git commit -qm gross >/dev/null 2>&1; CLAUDECODE=1
 viel AGENTS.md 50; pruefe "ueber der Grenze, aber kleiner als vorher" ja

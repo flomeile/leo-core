@@ -71,7 +71,7 @@ $rxFremdName = [regex]'(?i)(?<![\w@./\\-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+
 $rxKopie = [regex]'(?im)(?:^|[;&|({])\s*(?:scp|sftp|rsync)(?:\.exe)?\s[^|;&\r\n]*?(?:[\w.-]+@)?([\w-]+(?:\.[\w-]+)+):'
 $rxGist = [regex]'(?im)(?:^|[;&|({])\s*gh(?:\.exe)?\s+gist\s+(?:create|edit)\b'
 # Der Rest reicht bis zum Ende des Teilbefehls; ein Text in Anfuehrungszeichen darf Zeilenumbrueche und Trennzeichen haben.
-$rxGhSchreib = [regex]'(?im)(?:^|[;&|({])\s*(?:\w+=\S*\s+)*gh(?:\.exe)?\s+((?:issue|pr|release)\s+(?:comment|create|edit|close|reopen|review|upload)|repo\s+(?:create|fork|edit)|api)\b((?>(?:"[^"]*"|''[^'']*''|[^\r\n;&|])*))'
+$rxGhSchreib = [regex]'(?im)(?:^|[;&|({]|\s-(?:l?c|Command)\s+["''])\s*(?:(?:env|command|time|nohup|exec|\w+=\S*)\s+)*(?:"[^"\r\n]*[\\/]gh(?:\.exe)?"|''[^''\r\n]*[\\/]gh(?:\.exe)?''|(?:[^\s"'']*[\\/])?gh(?:\.exe)?)\s+((?:issue|pr|release)\s+(?:comment|create|edit|close|reopen|review|upload|merge|delete)|workflow\s+run|repo\s+(?:create|fork|edit)|api)\b((?>(?:"[^"]*"|''[^'']*''|[^\r\n;&|])*))'
 $rxLokal = [regex]'(?i)^https?://(localhost|127\.0\.0\.1|\[::1\]|[^/:]*\.localhost)([:/?#]|$)'
 $rxSchreibShell = [regex]'(?i)(>>?|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b|\btee\b|\bsed\s+-i|\bCopy-Item\b|\bMove-Item\b|\bNew-Item\b|\bRemove-Item\b|\bcp\s|\bmv\s|\brm\s|\btouch\s|WriteAllText|WriteAllLines|AppendAllText)'
 $rxWort = [regex]'[\p{L}\p{N}]+'
