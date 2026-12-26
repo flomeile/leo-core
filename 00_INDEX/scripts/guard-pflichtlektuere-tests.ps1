@@ -283,6 +283,13 @@ Warte
 $tp = Transkript @($START); $sid = 'not-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
 $folge = @(1..5 | ForEach-Object { [string]((Hook 'Bash' $c @() @{} @() $tp $sid).grund -ne '') })
 Pruefe 'viermal gesperrt, der fuenfte Versuch geht durch (Notausgang)' (($folge -join ',') -eq 'True,True,True,True,False') ($folge -join ',')
+# Mehrere Aufrufe derselben Nachricht zaehlen als ein Versuch, sonst oeffnet ein Buendel den Notausgang ohne jedes Lesen
+function Zug([string]$id) { return '{"type":"assistant","isSidechain":false,"message":{"id":"' + $id + '","content":[{"type":"text","text":"weiter"}]}}' }
+$tp = Transkript @($START, (Zug 'msg_a')); $sid = 'zug-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
+$folge = @(1..6 | ForEach-Object { [string]((Hook 'Bash' $c @() @{} @() $tp $sid).grund -ne '') })
+Pruefe 'sechs Aufrufe in einem Zug: alle gesperrt' (($folge -join ',') -eq 'True,True,True,True,True,True') ($folge -join ',')
+$folge = @(foreach ($z in 'msg_b', 'msg_c', 'msg_d', 'msg_e') { [IO.File]::AppendAllText($tp, (Zug $z) + "`n", $utf8); [string]((Hook 'Bash' $c @() @{} @() $tp $sid).grund -ne '') })
+Pruefe 'drei weitere Zuege gesperrt, im fuenften geht es durch' (($folge -join ',') -eq 'True,True,True,False') ($folge -join ',')
 $h = Hook 'Bash' $c @() @{} @() (Join-Path $basis 'gibt-es-nicht.jsonl')
 Pruefe 'Session ohne Transkript: frei' ($h.code -eq 0 -and $h.grund -eq '') $h.grund
 $h = Hook 'Bash' $c @() @{} @() (Transkript @('{"record":"message","role":"assistant","text":"anderes Format"}'))
@@ -333,9 +340,9 @@ Warte
 $zeilen = @(Get-Content -LiteralPath (Join-Path $stand 'protokoll.jsonl') -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
 $eigen = @($zeilen | Where-Object { $_.fehler })
 Pruefe 'eigene Fehler nur in den drei gestellten Faellen' ($eigen.Count -eq 3) (($eigen | Select-Object -First 5 | ConvertTo-Json -Compress))
-Pruefe 'Notausgang steht im Protokoll' (@($zeilen | Where-Object { $_.notausgang }).Count -eq 1)
+Pruefe 'Notausgang steht im Protokoll' (@($zeilen | Where-Object { $_.notausgang }).Count -eq 2)
 $e = Starte @('-File', $Skript, '-Protokoll', '-StandDir', $stand, '-Repo', $repo, '-Konfig', $konfig) ''
-Pruefe 'Auswertung des Protokolls nennt Fehler und Notausgang' ($e.aus -match 'eigene Fehler der Sperre: 3' -and $e.aus -match 'Notausgang: 1') $e.aus
+Pruefe 'Auswertung des Protokolls nennt Fehler und Notausgang' ($e.aus -match 'eigene Fehler der Sperre: 3' -and $e.aus -match 'Notausgang: 2') $e.aus
 }
 
 Remove-Item -LiteralPath $basis -Recurse -Force

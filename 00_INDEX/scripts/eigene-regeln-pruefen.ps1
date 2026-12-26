@@ -7,9 +7,12 @@
 # Fuer jeden eigenen Satz nennt das Skript die Datei, in der er heute steht: AGENTS.md, MEIN-SYSTEM.md oder ein Modul.
 # Nur lesend: eine Zeile Ausgabe je Satz, geschrieben wird nichts.
 #
-# AUFRUF im Repo (ohne Angaben: Version aus MEIN-SYSTEM.md im Commit HEAD, Stand vor dem Update = HEAD):
-#   powershell -NoProfile -ExecutionPolicy Bypass -File 00_INDEX\scripts\eigene-regeln-pruefen.ps1
-#   ... -Stand <Commit aus Schritt 1> -Von v6.7     nach dem Commit des Updates oder bei unlesbarer Version
+# AUFRUF im Repo, immer mit dem Commit von vor dem Update; die Version steht in dessen MEIN-SYSTEM.md:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File 00_INDEX\scripts\eigene-regeln-pruefen.ps1 -Stand <Commit aus Schritt 1>
+#   ... -Von v6.7     wenn die Version dort nicht lesbar ist
+# Ohne -Stand gilt HEAD. Traegt der Stand schon die neue AGENTS.md (nach dem Commit, oder ein automatisches Backup lief
+# mitten im Update), gaebe es nichts zu vergleichen; dann endet das Skript mit 2 statt mit einem falschen "alles da".
+# Der Abschnitt 3 der MEIN-SYSTEM.md zaehlt nicht als Fundort: Dort steht nur, WAS angepasst ist, es wirkt nicht als Regel.
 # Exitcode: 0 nichts fehlt, 1 mindestens ein eigener Satz fehlt, 2 nicht pruefbar.
 # PFLICHT nach jeder Aenderung: eigene-regeln-pruefen-tests.ps1 unter pwsh und mit -Exe powershell.
 # ASCII-only: laeuft unter Windows PowerShell 5.1 und PowerShell 7 (Windows, macOS, Linux).
@@ -44,21 +47,33 @@ function Get-Saetze([string]$t) {
     }
 }
 
+$rxVersion = '(?m)^\|\s*Eingespielte Version\s*\|\s*v?(\d+\.\d+)\s*\|'
+$msPfad = Join-Path $Repo 'MEIN-SYSTEM.md'
+$msHeute = if (Test-Path -LiteralPath $msPfad) { [System.IO.File]::ReadAllText($msPfad, $utf8) } else { '' }
+$heuteVon = if ($msHeute -match $rxVersion) { 'v' + $Matches[1] } else { '' }
 if (-not $Von) {
     $ms = Get-GitText $Stand 'MEIN-SYSTEM.md'
-    if ($ms -and $ms -match '(?m)^\|\s*Eingespielte Version\s*\|\s*v?(\d+\.\d+)\s*\|') { $Von = 'v' + $Matches[1] }
+    if ($ms -and $ms -match $rxVersion) { $Von = 'v' + $Matches[1] }
     else { "Nicht pruefbar: In MEIN-SYSTEM.md (Stand $Stand) steht keine lesbare Version. Mit -Von vX.Y erneut ausfuehren."; exit 2 }
 }
 $damals = Get-GitText $Von 'AGENTS.md'
 $vorher = Get-GitText $Stand 'AGENTS.md'
 if ($null -eq $damals) { "Nicht pruefbar: Die AGENTS.md der Version $Von ist nicht erreichbar (git fetch upstream --tags)."; exit 2 }
 if ($null -eq $vorher) { "Nicht pruefbar: Im Stand $Stand liegt keine AGENTS.md."; exit 2 }
+$rxGeteilt = '10_System[\\/]Regeln[\\/]'   # nennt Regelmodule, also eine geteilte AGENTS.md (ab 7.0)
+$neuerStand = ($vorher -match $rxGeteilt -and $damals -notmatch $rxGeteilt) -or ($vorher -match $rxGeteilt -and -not $PSBoundParameters.ContainsKey('Stand') -and $Von -eq $heuteVon)
+if ($neuerStand) { "Nicht pruefbar: Der Stand $Stand traegt schon die neue AGENTS.md. Mit -Stand <Commit von vor dem Update> erneut ausfuehren."; exit 2 }
 
 $orte = @('AGENTS.md', 'MEIN-SYSTEM.md')
 $modulOrdner = Join-Path (Join-Path $Repo '10_System') 'Regeln'
 $orte += @(Get-ChildItem -LiteralPath $modulOrdner -Filter '*.md' -File -ErrorAction SilentlyContinue | ForEach-Object { '10_System/Regeln/' + $_.Name })
 $heute = [ordered]@{}
-foreach ($o in $orte) { $p = Join-Path $Repo $o; if (Test-Path -LiteralPath $p) { $heute[$o] = Get-Glatt ([System.IO.File]::ReadAllText($p, $utf8)) } }
+foreach ($o in $orte) {
+    $p = Join-Path $Repo $o; if (-not (Test-Path -LiteralPath $p)) { continue }
+    $t = [System.IO.File]::ReadAllText($p, $utf8)
+    if ($o -eq 'MEIN-SYSTEM.md') { $t = [regex]::Replace($t, '(?ms)^## 3\..*?(?=^## |\z)', '') }
+    $heute[$o] = Get-Glatt $t
+}
 
 $damalsGlatt = Get-Glatt $damals; $vorherGlatt = Get-Glatt $vorher
 $eigene = @(Get-Saetze $vorher | Where-Object { -not $damalsGlatt.Contains($_) } | Select-Object -Unique)

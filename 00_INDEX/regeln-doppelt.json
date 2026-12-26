@@ -123,7 +123,8 @@
   "Ganze Dateien löschen sowie `01_Basiskontext` brauchen auch dann die explizite Bestätigung."
  ],
  "Grundpflege und Updates.md": [
-  "**Das LLM protestiert, bevor eine Kern-Datei direkt bearbeitet wird, und meldet es, wenn es schon passiert ist** (seit 3.0)."
+  "**Das LLM protestiert, bevor eine Kern-Datei direkt bearbeitet wird, und meldet es, wenn es schon passiert ist** (seit 3.0).",
+  "Liegt die Berichtsdatei der Wochendiagnose vor (`health-check-report.txt` im Ordner `10_System`) und ist sie jünger als die letzte Session, nennt die erste Antwort der Session ihre WARN- und FAIL-Zeilen in zwei, drei Sätzen Alltagssprache mit dem Vorschlag, was zu tun ist; eine Datei, in die niemand schaut, ist keine Meldung."
  ],
  "Skills und Harness.md": [
   "**Steht der Pflichtkontext nicht bereits in deinem Kontextfenster, liest du ihn jetzt selbst** (seit 3.2).",

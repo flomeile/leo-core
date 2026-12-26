@@ -147,6 +147,8 @@ Gehe die Liste aus `10_System\Kern-Dateien.md` durch. Für jede Datei gilt genau
 
 Fehlt `MEIN-SYSTEM.md` oder steht dort noch der Platzhalter, gilt `leo-` wie ausgeliefert.
 
+**Beim Sprung über 7.0 kommt die `AGENTS.md` als Letzte dran, auch wenn sie lokal unverändert ist:** zuerst Schritt 5c, Punkt 1, sonst stehen die Regeln der Module zwischendurch nirgends.
+
 **Kategorie A, lokal unverändert.** Bei gleichnamigen Dateien fragst du das Git selbst, statt Texte zu vergleichen:
 
 ```powershell
@@ -168,6 +170,7 @@ git checkout <Zielversion> -- "<datei>"
 Heisst die Datei lokal anders, wird der Inhalt geholt und unter dem lokalen Namen abgelegt, damit nicht eine zweite Datei neben der eigenen entsteht:
 
 ```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8   # sonst zerfallen die Umlaute, wenn PowerShell aus einer anderen Shell startet
 git show "<Zielversion>:02_Skills/leo-<name>.md" | Set-Content -LiteralPath "02_Skills\<lokales-praefix><name>.md" -Encoding UTF8
 ```
 
@@ -219,10 +222,10 @@ Eigene Skills des Nutzers rührst du dabei nicht an, ausser um eine fehlende Spa
 
 Seit 7.0 trägt die `AGENTS.md` nur noch, was in jeder Antwort wirkt. Der übrige Wortlaut steht in den Modulen unter `10_System\Regeln`, mit denselben Abschnittsnummern. Es wurde nichts gestrichen, deshalb darf auch hier nichts verloren gehen. Die Reihenfolge ist Pflicht:
 
-1. **Zuerst die Module, dann die `AGENTS.md`.** Alle zehn Dateien aus `10_System\Regeln` der Zielversion holen (`git checkout <Zielversion> -- 10_System/Regeln`) und zählen. Erst danach kommt die neue `AGENTS.md`. Bricht der Lauf dazwischen ab, steht jede Regel doppelt statt nirgends. Liegt lokal schon ein Ordner `10_System\Regeln` mit eigenen Dateien, bleiben sie liegen; trägt eine davon den Namen eines Moduls, hältst du an und fragst.
+1. **Zuerst die Module, dann die `AGENTS.md`.** Sieh vorher nach, ob lokal schon ein Ordner `10_System\Regeln` mit eigenen Dateien liegt: Sie bleiben liegen, und trägt eine davon den Namen eines Moduls, hältst du an und fragst, bevor du etwas holst. Danach alle zehn Dateien aus `10_System\Regeln` der Zielversion holen (`git checkout <Zielversion> -- 10_System/Regeln`) und zählen. Erst dann kommt die neue `AGENTS.md`. Bricht der Lauf dazwischen ab, steht jede Regel doppelt statt nirgends.
 2. **War die `AGENTS.md` lokal unverändert** (ausserhalb der `AUTO`-Blöcke), übernimmst du die neue Fassung. Weiter mit Punkt 4.
 3. **War sie angepasst, wandert jede eigene Stelle mit.** Den Unterschied liest du aus `git diff <Ausgangsversion> HEAD -- AGENTS.md`. Danach übernimmst du die neue Fassung und setzt jede Stelle an ihren neuen Ort:
-   - **Ein eigener, zusätzlicher Satz** kommt wörtlich in die neue `AGENTS.md`, in den Abschnitt mit derselben Nummer. Dort wirkt er wie bisher in jeder Session.
+   - **Ein eigener, zusätzlicher Satz** kommt wörtlich in die neue `AGENTS.md`, in den Abschnitt mit derselben Nummer. Dort wirkt er wie bisher in jeder Session. Gibt es den Abschnitt dort nicht mehr, oder bezieht sich der Satz auf einen, der nur noch im Modul steht ("Ausser am Wochenende."), kommt er im Modul direkt hinter diesen Satz. Lies ihn am neuen Ort mit seinen Nachbarn: Das Skript in Punkt 4 findet nur, dass er da ist, ob er dort noch dasselbe sagt, siehst nur du.
    - **Ein umformulierter Satz des Grundgerüsts** wird dort geändert, wo er heute steht: im Kern, im Modul mit derselben Abschnittsnummer oder in beiden (eine Volltextsuche nach dem alten Wortlaut in `AGENTS.md` und `10_System\Regeln` zeigt es). Steht er in `00_INDEX\regeln-doppelt.json`, änderst du ihn dort mit, sonst meldet der Health-Check den Unterschied.
    - **Ein gelöschter Satz** wird am neuen Ort ebenfalls entfernt.
    - **Jede dieser Stellen trägst du in `MEIN-SYSTEM.md`, Abschnitt 3 ein**, mit der Datei, in der sie jetzt steht.
@@ -230,10 +233,10 @@ Seit 7.0 trägt die `AGENTS.md` nur noch, was in jeder Antwort wirkt. Der übrig
 4. **Der Beweis, dass nichts fehlt** (nach dem Übernehmen der Skripte, vor dem Commit in Schritt 8): Das Skript vergleicht Satz für Satz, was `[NAME]` vor dem Update selbst in seiner `AGENTS.md` stehen hatte, und nennt je Satz den heutigen Ort. Meldet es `FEHLT`, ist das Update nicht fertig. Eine Zeile `steht wieder in` zeigt einen Satz, den `[NAME]` gelöscht oder umformuliert hatte; den ziehst du nach Punkt 3 nach.
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File 00_INDEX\scripts\eigene-regeln-pruefen.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File 00_INDEX\scripts\eigene-regeln-pruefen.ps1 -Stand <Hash aus Schritt 1>
    ```
 
-   Unter macOS/Linux mit `pwsh -NoProfile -File`. Ist die alte Version nicht lesbar, gibst du sie mit `-Von vX.Y` an; läuft es erst nach dem Commit, den Hash aus Schritt 1 mit `-Stand <Hash>`.
+   Unter macOS/Linux mit `pwsh -NoProfile -File`. **Den Hash gibst du immer an:** Hat ein automatisches Backup mitten im Update committet, trägt der letzte Commit schon die neue Fassung, und das Skript könnte nichts mehr vergleichen. Ist die alte Version nicht lesbar, gibst du sie zusätzlich mit `-Von vX.Y` an. Meldet es `Nicht pruefbar`, ist der Beweis nicht erbracht, und du behebst den genannten Grund.
 5. **Verweise in eigenen Skills und lokalen `AGENTS.md`** auf "`AGENTS.md`, Abschnitt n" bleiben gültig, du änderst sie nicht: Steht die Stelle nicht im Kern, steht sie im Modul mit derselben Abschnittsnummer, und die `AGENTS.md` sagt das.
 6. **Die feste Grenze.** Was jede Session lädt (`AGENTS.md`, `CLAUDE.md`, `MEIN-SYSTEM.md`, `01_Basiskontext`), hat seit 7.0 eine Obergrenze, `00_INDEX\grundkontext-grenze.txt`. Meldet der Health-Check in Schritt 7, dass dieses System darüber liegt, streichst und kürzt du nichts. Du nennst `[NAME]` die Zahl und die grössten Dateien und lässt ihn wählen: Inhalte, die nur ein Thema betreffen, in die lokale `AGENTS.md` dieses Themas verschieben (empfohlen), oder die Zahl selbst höher setzen. Beides kann nach dem Update geschehen.
 7. **Diese Session hat noch die alte `AGENTS.md` geladen.** Hält dich die neue Sperre schon während des Updates an und nennt ein Modul, liest du es ganz und wiederholst den Aufruf; das ist kein Fehler. Im Bericht sagst du `[NAME]`, dass die neue Fassung ab der nächsten Session gilt.

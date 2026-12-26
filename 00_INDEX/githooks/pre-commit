@@ -243,7 +243,7 @@ fi
 
 if [ -n "$errors" ]; then
     echo ""
-    echo "[Leo pre-commit] COMMIT ABGEBROCHEN, Beschaedigung im gestageten Inhalt:$errors"
+    echo "[Leo pre-commit] COMMIT ABGEBROCHEN, Befund im gestageten Inhalt:$errors"
     echo ""
     echo "  Beheben, neu stagen, erneut committen."
     echo "  Bewusst trotzdem committen: git commit --no-verify"

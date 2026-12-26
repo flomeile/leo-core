@@ -68,7 +68,8 @@ $maxNeu = 64MB      # mehr neue Transkriptzeilen liest die Sperre nicht; Session
 $maxGanz = 100KB    # Read ohne offset und limit auf groessere Dateien lehnt das Lesewerkzeug ab
 $volleVerben = @('cat', 'type', 'get-content', 'gc')
 $teilVerben = @('head', 'tail', 'sed', 'awk', 'less', 'more')
-$maxSperren = 4     # so oft sperrt dieselbe Regel je Session, danach greift der Notausgang
+$maxSperren = 4     # in so vielen Zuegen sperrt dieselbe Regel je Session, danach greift der Notausgang
+$maxJeZug = 12      # gleichzeitige Aufrufe eines Zugs zaehlen als eine Sperre, hoechstens so viele
 $istWindows = [IO.Path]::DirectorySeparatorChar -eq [char]92
 $heim = [Environment]::GetFolderPath('UserProfile')
 $rxAbs = '^(?:[a-z]:)?/'
@@ -293,7 +294,7 @@ function Get-ShellSchreibziele([string]$cmd, [string]$werkzeug, $k) {
 }
 
 # Zustand: lesungen je Pfad mit voll, teil und Bereichen als Text "von-bis" (robust in 5.1 und 7)
-function New-Stand { return @{ offset = [long]0; lesungen = @{}; geprueft = @(); unvollstaendig = $false; kompaktiert = 0; sperren = @{}; verlauf = $false; offen = @() } }
+function New-Stand { return @{ offset = [long]0; lesungen = @{}; geprueft = @(); unvollstaendig = $false; kompaktiert = 0; sperren = @{}; verlauf = $false; offen = @(); zug = ''; sperrZug = @{} } }
 
 function Get-Eintrag($stand, [string]$rel) {
     if (-not $stand.lesungen.ContainsKey($rel)) { $stand.lesungen[$rel] = @{ voll = $false; teil = $false; bereiche = @() } }
@@ -513,6 +514,7 @@ function Get-Urteile($name, $eingabe, $stand, $k, [bool]$merkeAlle = $true) {
 # Ereignisse des Hauptverlaufs in Reihenfolge: tool_use-Bloecke, gescheiterte Ergebnisse und Kompaktierungsgrenzen.
 function Get-Ereignisse($zeilen) {
     $script:verlaufErkannt = $false
+    $script:letzterZug = ''
     $liste = New-Object System.Collections.Generic.List[object]
     foreach ($zeile in $zeilen) {
         if (-not $zeile) { continue }
@@ -527,6 +529,8 @@ function Get-Ereignisse($zeilen) {
             }
             continue
         }
+        # Ein Zug des Modells ist eine Nachricht; ihre Kennung steht in jeder ihrer Zeilen
+        if ($zeile.IndexOf('"type":"assistant"') -ge 0 -and $zeile.IndexOf('"isSidechain":true') -lt 0 -and $zeile -match '"id":"(msg_[^"\\]{1,80})"') { $script:letzterZug = $Matches[1] }
         if ($zeile.IndexOf('"tool_use"') -lt 0 -or $zeile.IndexOf('"type":"assistant"') -lt 0) { continue }
         if ($zeile.IndexOf('"isSidechain":true') -ge 0) { continue }
         try { $o = $zeile | ConvertFrom-Json } catch { continue }
@@ -553,7 +557,7 @@ function Invoke-Nachspielen([string]$pfad, $k) {
 function Save-Stand($stand, [string]$pfad) {
     $les = @(foreach ($key in $stand.lesungen.Keys) { $e = $stand.lesungen[$key]; [ordered]@{ rel = $key; voll = [bool]$e.voll; teil = [bool]$e.teil; bereiche = @($e.bereiche) } })
     $o = [ordered]@{ offset = $stand.offset; lesungen = $les; geprueft = @($stand.geprueft); unvollstaendig = [bool]$stand.unvollstaendig; kompaktiert = [int]$stand.kompaktiert
-                    sperren = @(foreach ($key in $stand.sperren.Keys) { [ordered]@{ regel = $key; anzahl = [int]$stand.sperren[$key] } }); verlauf = [bool]$stand.verlauf
+                    sperren = @(foreach ($key in $stand.sperren.Keys) { $gz = $stand.sperrZug[$key]; [ordered]@{ regel = $key; anzahl = [int]$stand.sperren[$key]; zug = $(if ($gz) { [string]$gz.zug } else { '' }); n = $(if ($gz) { [int]$gz.n } else { 0 }) } }); verlauf = [bool]$stand.verlauf; zug = [string]$stand.zug
                     offen = @(foreach ($x in @($stand.offen)) { if ($x) { [ordered]@{ id = [string]$x.id; rel = [string]$x.rel; bereich = [string]$x.bereich; voll = [bool]$x.voll; teil = [bool]$x.teil } } }) }
     # Erst daneben schreiben, dann ersetzen: Parallele Aufrufe derselben Session laesen sonst eine halbe Datei
     $neu = $pfad + '.' + $PID
@@ -572,7 +576,8 @@ function Read-Stand([string]$pfad) {
     $stand.geprueft = @($alt.geprueft | Where-Object { $_ })
     $stand.unvollstaendig = [bool]$alt.unvollstaendig
     $stand.kompaktiert = [int]$alt.kompaktiert
-    foreach ($e in @($alt.sperren)) { if ($e -and $e.regel) { $stand.sperren[[string]$e.regel] = [int]$e.anzahl } }
+    foreach ($e in @($alt.sperren)) { if ($e -and $e.regel) { $stand.sperren[[string]$e.regel] = [int]$e.anzahl; if ($e.zug) { $stand.sperrZug[[string]$e.regel] = @{ zug = [string]$e.zug; n = [int]$e.n } } } }
+    $stand.zug = [string]$alt.zug
     $stand.verlauf = [bool]$alt.verlauf
     $stand.offen = @($alt.offen | Where-Object { $_ })
     return $stand
@@ -735,6 +740,7 @@ try {
             $stand.offset = $stand.offset + $ende + 1
             $ereignisse = Get-Ereignisse ($text -split "`n")
             if ($script:verlaufErkannt) { $stand.verlauf = $true }
+            if ($script:letzterZug) { $stand.zug = $script:letzterZug }
             foreach ($c in $ereignisse) {
                 if ($c -is [hashtable]) { if ($c.kompakt) { Reset-Kompakt $stand } else { Undo-Lesung $c $stand }; continue }
                 Add-Lesung $c.name $c.input $stand $k ([string]$c.id)
@@ -750,7 +756,9 @@ try {
     if ($scharf -and $sperre.Count) {
         foreach ($u in $sperre) {
             $schl = $u.regel + '|' + $u.pflicht
-            if ([int]$stand.sperren[$schl] -ge $maxSperren) { $u.notausgang = $true } else { $stand.sperren[$schl] = [int]$stand.sperren[$schl] + 1 }
+            $gz = $stand.sperrZug[$schl]
+            if ($stand.zug -and $gz -and $gz.zug -eq $stand.zug -and [int]$gz.n -lt $maxJeZug) { $gz.n = [int]$gz.n + 1; continue }
+            if ([int]$stand.sperren[$schl] -ge $maxSperren) { $u.notausgang = $true } else { $stand.sperren[$schl] = [int]$stand.sperren[$schl] + 1; $stand.sperrZug[$schl] = @{ zug = [string]$stand.zug; n = 1 } }
         }
         $sperre = @($sperre | Where-Object { -not $_.notausgang })
     }

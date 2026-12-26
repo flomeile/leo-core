@@ -55,6 +55,14 @@ try {
     $r = Lauf
     Pruefe '7 umformulierter Satz steht wieder da' ($r.code -eq 0 -and $r.out -match 'steht wieder in 10_System/Regeln/Git\.md: Zweite Regel') $r.out
 
+    # Ein Satz, der nur im Verzeichnis der Abweichungen (Abschnitt 3) steht, wirkt nicht und gilt als verloren.
+    Schreibe 'MEIN-SYSTEM.md' "| Eingespielte Version | 2.0 |`n`n## 2. Regeln`n`nleer`n`n## 3. Gebaut`n`n- AGENTS.md: Sonntags wird nicht committet.`n`n## 4. Stand`n"
+    $r = Lauf
+    Pruefe '7a nur in Abschnitt 3 genannt: fehlt' ($r.code -eq 1 -and $r.out -match 'FEHLT: Sonntags') $r.out
+    Schreibe 'MEIN-SYSTEM.md' "| Eingespielte Version | 2.0 |`n`n## 2. Regeln`n`nSonntags wird nicht committet.`n`n## 3. Gebaut`n"
+    $r = Lauf
+    Pruefe '7b in Abschnitt 2: da' ($r.code -eq 0) $r.out
+
     G add -- AGENTS.md MEIN-SYSTEM.md 10_System/Regeln/Git.md; G commit -q -m drei
     $r = Lauf @('-Stand', $stand)
     Pruefe '8 nach dem Commit mit -Stand' ($r.code -eq 0 -and $r.out -match 'Alle 3 eigenen') $r.out
@@ -62,6 +70,18 @@ try {
     Pruefe '9 Version ohne Tag: nicht pruefbar' ($r.code -eq 2 -and $r.out -match 'v2\.0 ist nicht erreichbar') $r.out
     $r = Lauf @('-Stand', $stand, '-Von', 'v1.0')
     Pruefe '10 Version von Hand' ($r.code -eq 0) $r.out
+    # Der Stand traegt schon die geteilte AGENTS.md: Es gibt nichts zu vergleichen, auch wenn Saetze fehlen.
+    Schreibe 'AGENTS.md' ($kopf + "# Regeln`n`nErste Regel des Kerns.`n`n| Git | ``10_System\Regeln\Git.md`` |`n")
+    G add -- AGENTS.md; G commit -q -m geteilt
+    $r = Lauf @('-Von', 'v1.0')
+    Pruefe '10a Backup mitten im Update: nicht pruefbar' ($r.code -eq 2 -and $r.out -match 'schon die neue AGENTS') $r.out
+    $r = Lauf @('-Stand', 'HEAD', '-Von', 'v1.0')
+    Pruefe '10b neuer Stand ausdruecklich genannt: nicht pruefbar' ($r.code -eq 2) $r.out
+    G tag v2.0
+    $r = Lauf
+    Pruefe '10c nach dem Commit ohne -Stand: nicht pruefbar' ($r.code -eq 2 -and $r.out -match 'schon die neue AGENTS') $r.out
+    $r = Lauf @('-Stand', $stand)
+    Pruefe '10d derselbe Zustand mit -Stand: Verlust gemeldet' ($r.code -eq 1 -and $r.out -match 'FEHLT: Briefe') $r.out
     Schreibe 'MEIN-SYSTEM.md' "keine Tabelle`n"; G add -- MEIN-SYSTEM.md; G commit -q -m vier
     $r = Lauf
     Pruefe '11 Version unlesbar: nicht pruefbar' ($r.code -eq 2 -and $r.out -match 'keine lesbare Version') $r.out
