@@ -51,6 +51,12 @@ pruefe("Tabelle bleibt", "<td" in bereinige_html("<table><tr><td>1</td></tr></ta
 pruefe("Betreff ohne Leserichtungszeichen", ohne_unsichtbare_zeichen("An\u202egebot") == "Angebot")
 schluessel = "gh" + "p_" + "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY" + "1234"
 pruefe("Zugangsdaten im Linkziel gefunden", bool(finde_zugangsdaten(m.link_material("<a href='https://x.example/?t=%s'>hier</a>" % schluessel))))
+geteilt = "<p>%s<b></b>%s</p>" % (schluessel[:4], schluessel[4:])
+pruefe("Zugangsdaten mit einem Tag dazwischen gefunden, auch im zitierten Verlauf",
+       bool(finde_zugangsdaten(m.pruefmaterial("B", geteilt, []))) and bool(finde_zugangsdaten(m.pruefmaterial("B", "<p>x</p>", [], geteilt))))
+s = m.text_zu_html("Siehe https://x.example/?m=a@example.com und c@example.org.")
+pruefe("Adresse in einer URL gibt keinen Link im Link",
+       s == "<p>Siehe <a href='https://x.example/?m=a@example.com'>https://x.example/?m=a@example.com</a> und <a href='mailto:c@example.org'>c@example.org</a>.</p>", s)
 pruefe("Linkziele entschlüsselt", link_ziele('<a href="https://x.example/?a=1&amp;b=2">x</a>') == ["https://x.example/?a=1&b=2"])
 
 # --- Pfade
@@ -101,6 +107,16 @@ with tempfile.TemporaryDirectory() as d:
     pruefe("unverändert: kein Hinweis", m.geaenderte_anhaenge([str(anhang)], s) == [])
     anhang.write_text("drei", encoding="utf-8")
     pruefe("geändert: erster Klick meldet, zweiter gibt frei", m.geaenderte_anhaenge([str(anhang)], s) == [str(anhang)] and m.geaenderte_anhaenge([str(anhang)], s) == [])
+
+    # Anhang gelöscht, während das Fenster offen ist, dann Zeitablauf
+    def fenster_zeit(an, cc, betreff, html, anh, sprache, *a, **k):
+        pathlib.Path(anh[0]).unlink()
+        return "zeit", an, cc, betreff, html, anh, html_zu_text(html)
+    m.WIEDERVORLAGE = d / "wiedervorlage"
+    m.freigabe_im_fenster = fenster_zeit
+    _, _, kennung = m.freigabe_durchlaufen("a@example.org", [], "Liste", d / "mail.html", [str(anhang)], "de", 1)
+    p = m.paket_laden(kennung)
+    pruefe("gelöschter Anhang: Paket entsteht und nennt ihn", p["anhaenge"] == [] and "Anhang fehlt: liste.txt" in (p["hinweis"] or ""), p)
 
 for f in fehler:
     print("FAIL " + f)

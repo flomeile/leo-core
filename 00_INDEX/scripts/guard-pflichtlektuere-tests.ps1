@@ -106,7 +106,7 @@ $echtesRepo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if ($Teil -ne 2) {
 "0 Jede Zeile der Regeln zeigt auf eine Datei, die es im Core gibt"
 $cfg = Get-Content -LiteralPath $konfig -Raw -Encoding UTF8 | ConvertFrom-Json
-$tot = @(@($cfg.befehle) + @($cfg.ziele) + @($cfg.werkzeuge) + @($cfg.antwort) | ForEach-Object { $_.pflicht } | Select-Object -Unique | Where-Object { $_ -notlike '01_Basiskontext/*' -and -not (Test-Path -LiteralPath (Join-Path $echtesRepo $_)) })
+$tot = @(@($cfg.befehle) + @($cfg.loeschen) + @($cfg.ziele) + @($cfg.werkzeuge) + @($cfg.antwort) | ForEach-Object { $_.pflicht } | Select-Object -Unique | Where-Object { $_ -notlike '01_Basiskontext/*' -and -not (Test-Path -LiteralPath (Join-Path $echtesRepo $_)) })
 Pruefe 'alle Module aus pflichtlektuere.json liegen im Repo' ($tot.Count -eq 0) ($tot -join ', ')
 Pruefe 'Auslieferung im Modus scharf' ($cfg.modus -eq 'scharf')
 
@@ -161,6 +161,66 @@ Warte
 $rxGit = [string](@($cfg.befehle | Where-Object { $_.name -eq 'git-aendern' })[0].muster)
 $lang = @(foreach ($o in '-c x ', '-c "a=b" ', '-C /a/b ', '--no-pager ', '--x="a" ') { $u = [Diagnostics.Stopwatch]::StartNew(); $null = ('git ' + ($o * 25) + 'zzz') -match $rxGit; if ($u.ElapsedMilliseconds -gt 500) { "$o$($u.ElapsedMilliseconds) ms" } })
 Pruefe 'Muster fuer Git bleibt bei 25 Optionen schnell' ($rxGit -and -not $lang.Count) ($lang -join ', ')
+Warte
+"2b Loeschen im Repo, Text im Heredoc"
+$TMPX = if ($win) { 'C:/Users/x/AppData/Local/Temp/probe' } else { '/tmp/probe' }
+Soll 'Remove-Item im Repo' 'PowerShell' (B "Remove-Item -LiteralPath '$(P '90_Inbox/a.md')'") 'Git'
+Soll 'rm im Repo' 'Bash' (B "cd `"$R`" && rm -f 90_Inbox/a.md") 'Git'
+Soll 'rm mit Platzhalter' 'Bash' (B "cd `"$R`" && rm 90_Inbox/*.md") 'Git'
+Soll 'rmdir im Repo' 'Bash' (B "cd `"$R`" && rmdir 90_Inbox/x") 'Git'
+Soll 'Pipe auf Remove-Item' 'PowerShell' (B "Get-ChildItem '$R/90_Inbox' | Remove-Item") 'Git'
+Soll 'find -delete' 'Bash' (B "cd `"$R`" && find 90_Inbox -name '*.md' -delete") 'Git'
+Soll 'rm in der Repo-Wurzel' 'Bash' (B "cd `"$R`" && rm *.md") 'Git'
+Soll 'find -delete in der Repo-Wurzel' 'Bash' (B "cd `"$R`" && find . -name '*.md' -delete") 'Git'
+Soll 'Remove-Item in der Repo-Wurzel' 'PowerShell' (B "Remove-Item '$R/*.md'") 'Git'
+Soll 'Pipe in der Repo-Wurzel' 'PowerShell' (B "Get-ChildItem '$R' -Filter *.tmp | Remove-Item") 'Git'
+Soll 'Remove-Item im if-Block' 'PowerShell' (B 'if (Test-Path 90_Inbox\a.md) { Remove-Item 90_Inbox\a.md }') 'Git'
+Soll 'ForEach-Object mit Remove-Item' 'PowerShell' (B 'Get-ChildItem 90_Inbox | ForEach-Object { Remove-Item $_.FullName }') 'Git'
+Soll 'find mit xargs rm' 'Bash' (B 'find 90_Inbox -type f | xargs rm') 'Git'
+Soll '/bin/rm' 'Bash' (B '/bin/rm 90_Inbox/a.md') 'Git'
+Soll 'command rm' 'Bash' (B 'command rm 90_Inbox/a.md') 'Git'
+Soll 'for mit rm' 'Bash' (B 'for f in 90_Inbox/*.md; do rm "$f"; done') 'Git'
+Soll 'cmd /c del' 'PowerShell' (B 'cmd /c "del 90_Inbox\a.md"') 'Git'
+Soll 'File Delete' 'PowerShell' (B "[IO.File]::Delete('$R/90_Inbox/a.md')") 'Git'
+Frei 'rm ausserhalb des Repos' 'Bash' (B 'rm -f /tmp/leo-x.txt')
+Frei 'rm im Temp-Ordner' 'Bash' (B "rm -rf $TMPX")
+Frei 'Remove-Item bei den Artefakten' 'PowerShell' (B "Remove-Item -Recurse '$R Artifacts/_Cache/probe'")
+Frei 'Pipe auf Remove-Item im Temp-Ordner' 'PowerShell' (B "Get-ChildItem $TMPX | Remove-Item")
+Frei 'find -delete im Temp-Ordner' 'Bash' (B "find $TMPX -name '*.md' -delete")
+Frei 'Pipe mit Variable' 'PowerShell' (B '$p = "$env:TEMP\claude\x"; Get-ChildItem $p -Filter *.png | Remove-Item')
+Frei 'Pipe mit Umgebungsvariable' 'PowerShell' (B 'Get-ChildItem "$env:TEMP\claude\x" | Remove-Item -Recurse')
+Frei 'cd in eine Variable, dann rm' 'Bash' (B 'cd "$SP" && rm -f *.png a.txt')
+Frei 'Remove-Item im Block im Temp-Ordner' 'PowerShell' (B "if (Test-Path $TMPX/a) { Remove-Item $TMPX/a }")
+Frei 'Schleife im Temp-Ordner' 'Bash' (B "cd $TMPX; for f in *.png; do rm `"`$f`"; done")
+Frei 'xargs rm im Temp-Ordner' 'Bash' (B "find $TMPX -type f | xargs rm")
+Frei 'rm nur im Text' 'Bash' (B 'echo "erst lesen; rm a.md" && grep -n "x|rm b" a.txt')
+# Text in einem Heredoc ist kein Befehl, solange ihn niemand startet
+$G = 'python 00_INDEX/scripts/lib/google-sheets-fetch.py --id x'
+Frei 'Heredoc an cat mit Skriptnamen' 'Bash' (B "cat > /tmp/x.py <<'EOF'`nt = '$G'`nEOF")
+Frei 'Heredoc an Python mit Vergleich' 'Bash' (B "cd `"$R/20_Garten`" && python - <<'E'`nx = 5`nprint(x > 1)`nE")
+Frei 'Heredoc an Python mit dem Wort System' 'Bash' (B "python - <<'E'`nt = 'System pruefen, siehe google-sheets-fetch.py'`nE")
+Frei 'zwei Heredocs, Apostroph im Kommentar' 'Bash' (B "# don't`ncat > /tmp/a.py <<'E1'`nx = '$G'`nE1`ncat > /tmp/b.py <<'E2'`ny = '$G'`nE2")
+Frei 'Apostroph im Kommentar hinter dem Befehl' 'Bash' (B "ls 90_Inbox # it's`ncat > /tmp/a.py <<'E1'`nx = '$G'`nE1")
+Soll 'Heredoc an cat, danach gestartet' 'Bash' (B "cat > /tmp/x.sh <<'EOF'`n$G`nEOF`nbash /tmp/x.sh") 'Fremde Systeme'
+Soll 'Heredoc an cat, danach mit Umgebungswert gestartet' 'Bash' (B "cat > /tmp/x.sh <<'EOF'`n$G`nEOF`nLC_ALL=C bash /tmp/x.sh") 'Fremde Systeme'
+Soll 'Heredoc an cat, danach in if gestartet' 'Bash' (B "cat > /tmp/x.sh <<'EOF'`n$G`nEOF`nif true; then bash /tmp/x.sh; fi") 'Fremde Systeme'
+Soll 'Heredoc an cat, danach mit timeout gestartet' 'Bash' (B "cat > /tmp/x.sh <<'EOF'`n$G`nEOF`ntimeout 5 /tmp/x.sh") 'Fremde Systeme'
+Soll 'Heredoc an cat, danach mit Python gestartet' 'Bash' (B "cat > /tmp/x.py <<'EOF'`nimport subprocess`nsubprocess.run(['google-sheets-fetch.py'])`nEOF`npython /tmp/x.py") 'Fremde Systeme'
+Soll 'Heredoc an bash' 'Bash' (B "bash <<'EOF'`n$G`nEOF") 'Fremde Systeme'
+Soll 'Heredoc an Python mit subprocess' 'Bash' (B "python - <<'E'`nimport subprocess`nsubprocess.run(['google-sheets-fetch.py'])`nE") 'Fremde Systeme'
+Soll 'Python mit from os import system' 'Bash' (B "python - <<'E'`nfrom os import system`nsystem('google-sheets-fetch.py --id x')`nE") 'Fremde Systeme'
+Soll 'Python mit import os as o' 'Bash' (B "python - <<'E'`nimport os as o`no.system('google-sheets-fetch.py --id x')`nE") 'Fremde Systeme'
+Soll 'Python mit pty.spawn' 'Bash' (B "python - <<'E'`nimport pty`npty.spawn(['google-sheets-fetch.py'])`nE") 'Fremde Systeme'
+Soll 'Heredoc nur im Kommentar' 'Bash' (B "cat a.txt # <<EOF`n$G`nEOF") 'Fremde Systeme'
+Soll 'Heredoc nur in Anfuehrungszeichen' 'Bash' (B "cat `"x <<EOF`"`n$G`nEOF") 'Fremde Systeme'
+Soll 'Heredoc im PowerShell-Werkzeug' 'PowerShell' (B "cat `"x <<EOF`"`n$G`nEOF") 'Fremde Systeme'
+Soll 'Heredoc mit zusammengesetzter Endmarke' 'Bash' (B "cat > /tmp/x <<E'O'F`nText`nEOF`n$G`nE") 'Fremde Systeme'
+Soll 'Heredoc ohne Zitat mit Einsetzung' 'Bash' (B "cat > /tmp/x <<EOF`n`$(git push origin main)`nEOF") 'Git'
+Soll 'Befehl nach dem Heredoc' 'Bash' (B "cat > /tmp/m.txt <<'EOF'`nText`nEOF`ngit commit -F /tmp/m.txt -- a.md") 'Git'
+Warte
+$uhr = [Diagnostics.Stopwatch]::StartNew()
+$h = Hook 'Bash' (B ("grep x a.txt`n" + ("cout << wert << endl;`n" * 4500) + 'fertig'))
+Pruefe '100 KB mit << ohne Endmarke bleiben unter 15 Sekunden' ($h.grund -eq '' -and $uhr.Elapsed.TotalSeconds -lt 15) "$($uhr.Elapsed.TotalSeconds) s $($h.grund)"
 "3 Fremde Systeme"
 Soll 'Tabelle abrufen' 'Bash' (B 'python 00_INDEX/scripts/lib/google-sheets-fetch.py --id x') 'Fremde Systeme'
 Soll 'nach einem Trennzeichen' 'Bash' (B "cd `"$R`"; X=1 python 00_INDEX/scripts/lib/google-sheets-fetch.py --id x") 'Fremde Systeme'
@@ -212,6 +272,29 @@ Soll 'git clone' 'Bash' (B 'cd /tmp && git clone https://example.invalid/x.git')
 Frei 'Read Notiz im Repo' 'Read' @{ file_path = (P '30_Reise/Alt.md') }
 Frei 'Grep im Repo ohne Pfad' 'Grep' @{ pattern = 'Mein Kind Archiv' }
 Frei 'Suche nach dem Wort Archiv' 'Bash' (B 'grep -rn "Mein Kind Archiv" 10_System')
+$uhr = [Diagnostics.Stopwatch]::StartNew()
+$h = Hook 'Bash' (B ('echo "' + ('ein rm Wort * und ? mehr ' * 4000) + '"'))
+Pruefe '100 KB in einer Zeile bleiben unter 15 Sekunden' ($h.grund -eq '' -and $uhr.Elapsed.TotalSeconds -lt 15) "$($uhr.Elapsed.TotalSeconds) s $($h.grund)"
+# Variablen und Schalterwerte beim Loeschen
+Frei 'rm einer Variable nach einer Auflistung im Repo' 'Bash' (B 'ls 90_Inbox > "$T"; rm "$T"')
+Frei 'Remove-Item einer Variable nach einer Auflistung' 'PowerShell' (B 'Get-ChildItem 10_System | Out-File $tmp; Remove-Item $tmp')
+Frei 'Remove-Item mit -ErrorAction im Temp-Ordner' 'PowerShell' (B "if (Test-Path '$TMPX/a.txt') { Remove-Item '$TMPX/a.txt' -ErrorAction SilentlyContinue }")
+Frei 'Remove-Item Env: mit -ErrorAction' 'PowerShell' (B 'Remove-Item Env:FOO -ErrorAction SilentlyContinue')
+Frei 'Remove-Item in der Registry' 'PowerShell' (B 'Remove-Item HKCU:\Software\Probe -Recurse')
+Frei 'xargs rm im Temp-Ordner nach einer Auflistung im Repo' 'Bash' (B "ls 90_Inbox | head; find $TMPX -type f | xargs rm")
+Soll 'for mit rm im Repo nach einer Auflistung im Temp-Ordner' 'Bash' (B "ls $TMPX; for f in 90_Inbox/*.md; do rm `"`$f`"; done") 'Git'
+Soll 'while read mit rm' 'Bash' (B 'find 90_Inbox -type f | while read -r f; do rm "$f"; done') 'Git'
+Soll 'foreach mit Remove-Item' 'PowerShell' (B 'foreach ($f in Get-ChildItem 90_Inbox) { Remove-Item $f -ErrorAction Stop }') 'Git'
+# Datei nach dem Schreiben nur angesehen oder gestartet
+$hd = "cat > /tmp/a.txt <<'EOF'`n$G`nEOF`n"
+foreach ($x in @('wc -l /tmp/a.txt', 'cat /tmp/a.txt', 'python /tmp/a.txt', "cat > /tmp/ba.txt <<'E2'`nx`nE2")) { Frei "Heredoc an cat, danach $($x.Split("`n")[0])" 'Bash' (B ($hd + $x)) }
+Frei 'Heredoc mit /dev/null davor' 'Bash' (B "ls /tmp 2>/dev/null`ncat > /tmp/a.txt <<'EOF' 2>/dev/null`n$G`nEOF")
+foreach ($x in @('cat /tmp/a.txt | dash', 'cat /tmp/a.txt > /tmp/b; dash /tmp/b', 'dash < /tmp/a.txt', 'wc -l /tmp/a.txt; dash /tmp/a.txt', 'python lauf.py /tmp/a.txt')) { Soll "Heredoc an cat, danach $x" 'Bash' (B ($hd + $x)) 'Fremde Systeme' }
+Frei 'Archivpfad nur als Text' 'Bash' (B "echo `"siehe $R Archiv/30_Reise/x.pdf`"")
+Soll 'Archivpfad per echo in eine Pipe' 'Bash' (B "echo `"$R Archiv/30_Reise`" | xargs -d '\n' ls") 'Suchen und Werkzeuge'
+Soll 'Archivdatei in einer Einsetzung' 'Bash' (B "echo ``cat `"$R Archiv/30_Reise/x.md`"``") 'Suchen und Werkzeuge'
+Soll 'Archivdatei in einer Einsetzung mit Dollar' 'Bash' (B "echo `"`$(cat `"$R Archiv/30_Reise/x.md`")`"") 'Suchen und Werkzeuge'
+Soll 'Archivpfad ueber eine Variable' 'Bash' (B "D=`"$R Archiv/30_Reise`"; ls `"`$D`"") 'Suchen und Werkzeuge'
 
 Warte
 "5 Skripte, Sperren, steuernde Dateien, ausserhalb"

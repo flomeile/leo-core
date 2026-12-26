@@ -118,7 +118,7 @@ _LIB = HIER.parent
 if str(_LIB) not in sys.path:                     # robust auch beim Laden aus einer Routine (importlib)
     sys.path.insert(0, str(_LIB))
 from mail_text import (nur_text, html_zu_text, sichtbar_html, dekodiere,          # AGENTS.md Abschnitt 5: eine Funktion, ein Ort
-                       bereinige_html, ohne_unsichtbare_zeichen, link_ziele,
+                       bereinige_html, eine_zeile, link_ziele,
                        parse_adressen, adresse_gueltig, nur_adresse, anzeige, header_wert)
 from mail_sperrmuster import finde_zugangsdaten, finde_kennnummern, formatiere_ohne_fund   # Regel 7a
 import google_zugang
@@ -172,9 +172,14 @@ def lade_sperrbegriffe():
     return [z.strip() for z in zeilen if z.strip() and not z.strip().startswith("#")]
 
 
-def pruefmaterial(betreff, html, anhaenge):
-    """Was Regel 7 und 7a prüfen: Betreff, Text, Anhangnamen und Textanhänge, als [(wo, text)]."""
-    material = [("Betreff", betreff), ("Text", nur_text(html))]
+def pruefmaterial(betreff, html, anhaenge, zitat_html=None):
+    """Was Regel 7 und 7a prüfen: Betreff, Text, zitierter Verlauf, Anhangnamen und Textanhänge, als [(wo, text)]."""
+    def beide(h):                                     # auch ohne Lücke an den Tags, sonst trennt ein leeres <b></b> einen Schlüssel
+        a, b = nur_text(h), nur_text(h, "")
+        return a if re.sub(r"\s+", "", a) == re.sub(r"\s+", "", b) and len(a.split()) == len(b.split()) else a + "\n" + b
+    material = [("Betreff", betreff), ("Text", beide(html))]
+    if zitat_html:
+        material.append(("Zitierter Verlauf", beide(zitat_html)))
     for a in anhaenge or []:
         p = pathlib.Path(a)
         material.append(("Anhangname", p.name))
@@ -205,10 +210,10 @@ def geaenderte_anhaenge(anhaenge, summen):
     return anders
 
 
-def finde_sperrbegriffe(betreff, html, anhaenge):
-    """Regel 7: Treffer der Sperrliste in Betreff, Text, Anhangnamen und Textanhängen."""
+def finde_sperrbegriffe(betreff, html, anhaenge, zitat_html=None):
+    """Regel 7: Treffer der Sperrliste in Betreff, Text, zitiertem Verlauf, Anhangnamen und Textanhängen."""
     begriffe = lade_sperrbegriffe()
-    material = pruefmaterial(betreff, html, anhaenge)
+    material = pruefmaterial(betreff, html, anhaenge, zitat_html)
     treffer = []
     muster = [(b, re.compile((r"\b" if b[0].isalnum() else "") + re.escape(b), re.IGNORECASE)) for b in begriffe]
     for wo, text in material:
@@ -542,10 +547,10 @@ def zitat_block(original):
 def text_zu_html(text):
     """Bearbeiteten Klartext zurück in schlichtes HTML: Absätze, Zeilenumbrüche, Aufzählungen,
     URLs und Mailadressen als Links."""
-    def verlinke(s):
-        s = htmlmod.escape(s)
-        s = re.sub(r"(https?://[^\s<)]*[^\s<).,;:])", r"<a href='\1'>\1</a>", s)
-        return re.sub(r"(?<![\w/'])([\w.+-]+@[\w-]+(?:\.[\w-]+)+)", r"<a href='mailto:\1'>\1</a>", s)
+    muster = re.compile(r"(https?://[^\s<)]*[^\s<).,;:])|(?<![\w/'])([\w.+-]+@[\w-]+(?:\.[\w-]+)+)")
+
+    def verlinke(s):                                  # ein Durchgang, sonst steckt eine Mailadresse in einer URL einen Link in den anderen
+        return muster.sub(lambda m: "<a href='%s'>%s</a>" % ((m.group(1),) * 2 if m.group(1) else ("mailto:" + m.group(2), m.group(2))), htmlmod.escape(s))
     teile = []
     for absatz in re.split(r"\n\s*\n", text.strip()):
         zeilen = [z for z in absatz.splitlines()]
@@ -681,15 +686,15 @@ def freigabe_im_fenster(an, cc_liste, betreff, html, anhaenge, sprache, wartezei
     def aktueller_stand():
         text = box.get("1.0", "end-1c")
         html_neu = html if text.strip() == text_original.strip() else text_zu_html(text)
-        cc_neu = cc_mit_besitzer(cc_var.get())
+        cc_neu = cc_mit_besitzer(eine_zeile(cc_var.get()))
         anh_neu = [a for a, v in anhang_vars if v.get()]
-        return an_var.get().strip(), cc_neu, betreff_var.get().strip(), html_neu, anh_neu, text
+        return eine_zeile(an_var.get()), cc_neu, eine_zeile(betreff_var.get()), html_neu, anh_neu, text
 
     def gruende_fuer(an_neu, cc_neu, betreff_neu, html_neu, anh_neu):
         """Gibt (g, hart): g braucht das Häkchen, hart (Regel 7a, Zugangsdaten) sperrt auch mit Häkchen."""
         g = ["Empfänger %s: nur mit deinem ausdrücklichen Go" % h for h in freigabepflichtig_unter([an_neu] + cc_neu)]
-        g += finde_sperrbegriffe(betreff_neu, html_neu, anh_neu)
-        material = pruefmaterial(betreff_neu, html_neu, anh_neu)
+        g += finde_sperrbegriffe(betreff_neu, html_neu, anh_neu, zitat_html)
+        material = pruefmaterial(betreff_neu, html_neu, anh_neu, zitat_html)
         g += ["%s (%s): %s" % (wo, art, fund) for wo, art, fund in finde_kennnummern(material)]
         hart = ["%s (%s): %s" % (wo, art, fund) for wo, art, fund in finde_zugangsdaten(material + link_material(html_neu, zitat_html))]
         return g, hart
@@ -828,6 +833,9 @@ def paket_ablegen(an, cc_liste, betreff, html, anhaenge, sprache, kennung=None, 
     for a in anhaenge:
         quelle = pathlib.Path(a)
         ziel = mappe / quelle.name
+        if not quelle.is_file():                      # gelöscht, während das Fenster offen war
+            hinweis = " ".join(x for x in (hinweis if hinweis is not None else alt.get("hinweis"), "Anhang fehlt: %s." % quelle.name) if x)
+            continue
         if quelle.resolve() != ziel.resolve():
             shutil.copy2(quelle, ziel)
         namen.append(ziel.name)
@@ -874,7 +882,7 @@ def freigabe_durchlaufen(an, cc_liste, betreff, html_pfad, anhaenge, sprache, wa
     # Angezeigt und gesendet wird derselbe bereinigte Stand (Regel 8)
     html, entfernt = bereinige_html(pathlib.Path(html_pfad).read_text(encoding="utf-8"))
     zitat_html = bereinige_html(zitat_html)[0] if zitat_html else zitat_html
-    betreff = ohne_unsichtbare_zeichen(betreff)
+    betreff, an, cc_liste = eine_zeile(betreff), eine_zeile(an), [eine_zeile(c) for c in cc_liste]
     zusatz = ("Aus dem Entwurf entfernt, weil hier nicht sichtbar: %s." % ", ".join(entfernt)) if entfernt else ""
     summen = anhang_summen(anhaenge)
     sprache = sprache or erkenne_sprache(html)

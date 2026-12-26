@@ -34,6 +34,7 @@
 #   ordner     lokale AGENTS.md vor dem ersten Schreiben in ihren Ordner
 #   ziele      Muster auf den geschriebenen Pfad (relativ zum Repo oder absolut), auf Wunsch nur neue Dateien
 #   befehle    Muster auf den Shell-Befehl; mit abschnitt=true je Teilbefehl, damit Text in Anfuehrungszeichen nicht zaehlt
+#   loeschen   eine Datei im Repo ueber die Shell loeschen (rm, Remove-Item, find -delete, auch in Bloecken und Schleifen)
 #   werkzeuge  Muster auf den Werkzeugnamen und wahlweise auf den gelesenen Pfad (Read, Grep, Glob, mcp__)
 #   antwort    Muster auf die Schlussantwort (Stop): haelt sie einmal an, wenn die Pflichtdatei fehlt
 #   In jedem Muster stehen {REPO} fuer den Pfad des Repos und {REPONAME} fuer seinen Ordnernamen.
@@ -103,7 +104,7 @@ function Get-Importe {
 function Get-Konfig {
     $c = Get-Content -LiteralPath $Konfig -Raw -Encoding UTF8 | ConvertFrom-Json
     $pflicht = New-Object 'System.Collections.Generic.HashSet[string]'
-    foreach ($b in @(@($c.befehle) + @($c.ziele) + @($c.werkzeuge) + @($c.antwort) | Where-Object { $_ })) {
+    foreach ($b in @(@($c.befehle) + @($c.loeschen) + @($c.ziele) + @($c.werkzeuge) + @($c.antwort) | Where-Object { $_ })) {
         foreach ($p in @(@($b.pflicht) + @($b.statt) | Where-Object { $_ })) { [void]$pflicht.Add(($p -replace '\\', '/').ToLowerInvariant()) }
         foreach ($f in @('muster', 'ausser', 'pfad')) { if ($b.PSObject.Properties[$f]) { $b.$f = Expand-Muster $b.$f } }
     }
@@ -130,6 +131,7 @@ function Resolve-Pfad([string]$pfad, [string]$basis) {
     if (-not $pfad) { return $null }
     $p = $pfad.Trim().Trim('"', "'").Replace('\', '/')
     if (-not $p -or $p.StartsWith('-') -or $p.StartsWith('$') -or $p -match '[*?<>|]') { return $null }
+    if ($p -match '^(?:env|hk[a-z]{2}|function|variable|alias|cert|wsman|registry:):') { return $null }   # PowerShell-Laufwerk, keine Datei
     if ($p -match '^~(?:/(.*))?$') { $p = $heim.Replace('\', '/').TrimEnd('/') + '/' + $Matches[1] }
     if ($istWindows) {
         if ($p -match '^/([A-Za-z])/(.*)$') { $p = $Matches[1] + ':/' + $Matches[2] }
@@ -156,6 +158,7 @@ function Get-Norm([string]$pfad, $k, [string]$basis = $Repo) {
     $voll = Resolve-Pfad $pfad $basis
     if (-not $voll) { return $null }
     $p = $voll.Replace('\', '/').ToLowerInvariant()
+    if ($p -eq $k.praefix) { return $p.TrimEnd('/') }   # Repo-Wurzel mit Schraegstrich am Ende
     if ($p.StartsWith($k.praefix)) { return ($p.Substring($k.praefix.Length) -replace '^\.claude/worktrees/[^/]+/', '') }
     return $p
 }
@@ -194,12 +197,15 @@ function Get-Token([string]$text) {
 }
 
 # Klassifiziert einen Shell-Befehl: Liste von @{ rel; art = 'voll' | 'teilweise' } fuer relevante Dateien.
+# Abschnitte ohne eines dieser Woerter werden uebersprungen: Bei 100 KB Text braucht das Zerlegen sonst 25 Sekunden.
+$rxLeseWort = [regex]('(?i)(?<![\w-])(?:cd|set-location|pushd|sl|' + ((@($volleVerben) + @($teilVerben)) -join '|') + ')(?![\w-])')
 function Get-ShellLesungen([string]$cmd, [string]$werkzeug, $k) {
     $erg = New-Object System.Collections.Generic.List[object]
     $platz = [string][char]0x1F
     if ($werkzeug -eq 'Bash') { $cmd = $cmd.Replace('\ ', $platz) }
     $cwd = $Repo
     foreach ($a in (Split-Abschnitte $cmd)) {
+        if (-not $rxLeseWort.IsMatch($a.text)) { continue }
         $tok = @(foreach ($t in (Get-Token $a.text)) { $t.Replace($platz, ' ') })
         $s = 0
         while ($s -lt $tok.Count -and ($tok[$s] -match '^[A-Za-z_][A-Za-z0-9_]*=' -or $tok[$s] -in @('(', '{', 'then', 'do', 'else'))) { $s++ }
@@ -235,16 +241,128 @@ function Get-ShellLesungen([string]$cmd, [string]$werkzeug, $k) {
 # Ziele, die ein Shell-Befehl schreibt, kopiert, verschiebt oder loescht (relative Repo-Pfade). Deckt die
 # gaengigen Formen ab: Umleitung > und >>, Set-Content, Add-Content, Out-File, New-Item, Remove-Item, tee,
 # touch, rm, cp, mv, Copy-Item, Move-Item, sed -i. Nicht erkannt: Schreiben aus Python oder anderen Skripten.
-$schreibVerben = @('set-content', 'sc', 'add-content', 'ac', 'out-file', 'new-item', 'ni', 'remove-item', 'ri', 'rm', 'del', 'erase', 'tee', 'tee-object', 'touch')
+$schreibVerben = @('set-content', 'sc', 'add-content', 'ac', 'out-file', 'new-item', 'ni', 'remove-item', 'ri', 'rm', 'del', 'erase', 'rmdir', 'rd', 'unlink', 'tee', 'tee-object', 'touch')
+$loeschVerben = @('rm', 'del', 'erase', 'remove-item', 'ri', 'rmdir', 'rd', 'unlink')
 $zielVerben = @('cp', 'copy', 'copy-item', 'cpi', 'mv', 'move', 'move-item', 'mi')
+$rxSchreibWort = [regex]('(?i)>|::Delete|(?<![\w-])(?:cd|set-location|pushd|sl|sed|find|' + ((@($schreibVerben) + @($zielVerben)) -join '|') + ')(?![\w-])')
 $pfadSchalter = @('-path', '-literalpath', '-filepath', '-destination')
 $ohneWert = @('-force', '-raw', '-nonewline', '-append', '-recurse', '-whatif', '-confirm', '-passthru', '-r', '-f', '-rf', '-fr', '-a', '-n', '-v', '-p')
+# Text in einem Heredoc ist kein Befehl: "cat > x.py <<'EOF'" mit einem Skriptnamen im Text waere sonst gesperrt, und
+# "print(x > 1)" laese sich als Schreiben in eine Datei. Ausgeblendet wird der Koerper nur, wenn ihn cat, tee oder Python ohne
+# Programmstart bekommt, nichts darin eingesetzt wird und kein weiterer Befehl eine Shell oder ein Skript startet.
+# Nur im Bash-Werkzeug, und nur wenn << weder im Kommentar noch in Anfuehrungszeichen steht.
+$pyStart = '(?i)subprocess|\bos\s*\.\s*\w*(?:system|popen|exec|spawn|startfile)|popen|check_output|runpy|import_module|__import__|\bexec\s*\(|\beval\s*\(|ctypes|\bsystem\s*\(|["'']system["'']|spawn|\bpty\b|import\s+os\s+as|from\s+os\s+import|multiprocessing|\bpwsh\b|\bpowershell\b'
+# Zeile fuer Zeile statt mit einem Muster ueber den ganzen Text: Das braucht bei 50 KB "cout << wert" fast eine Minute.
+# Kommt der Name der geschriebenen Datei im Befehl nochmals vor, bleibt der Text stehen: Die Datei wird dann wohl gestartet.
+function Get-OffenesZitat([string]$t, [string]$q) {
+    $i = 0
+    while ($i -lt $t.Length) {
+        if ($q -eq "'") { $i = $t.IndexOf("'", $i); if ($i -lt 0) { return $q }; $q = ''; $i++; continue }
+        $i = if ($q) { $t.IndexOfAny([char[]]'"\', $i) } else { $t.IndexOfAny([char[]]'"''\#', $i) }
+        if ($i -lt 0) { return $q }
+        # Kommentar: Ein Apostroph darin oeffnet nichts
+        if ($t[$i] -eq [char]35) { if ($i -eq 0 -or [char]::IsWhiteSpace($t[$i - 1])) { return '' }; $i++; continue }
+        if ($t[$i] -eq [char]92) { $i += 2; continue }
+        $q = if ($q) { '' } else { [string]$t[$i] }
+        $i++
+    }
+    return $q
+}
+# Ein Befehl, der eine Datei nur zeigt, ohne Pipe und ohne Umleitung in eine andere Datei; und python <datei>
+$rxAnsehen = [regex]'(?im)(?<=^|[;\n]|&&)[ \t]*(?:ls|wc|cat|head|tail|git[ \t]+add)[ \t](?:[^;&|<>()`$\n]|\$\w|\$\{\w+\}|2>[ \t]*/dev/null)*(?=$|[;\n\r]|&&)'
+$rxPyDatei = [regex]'(?im)(?<=^|[;\n]|&&)[ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:\S*[\\/])?(?:python[\d.]*|py)(?:\.exe)?(?:[ \t]+-(?:[uBIEsS]+|X[ \t]*\S+))*[ \t]+(?<d>"[^"\n]*"|''[^''\n]*''|[^\s;&|<>]+)'
+function Test-HeredocText($h, [string]$cmd, [bool]$startet, [bool]$python) {
+    $vor = ($h.vor -split '[;&|]')[-1]
+    if (-not $h.zitiert -and $h.text -match '\$\(|`') { return $false }
+    if ($h.nach.Contains('|')) { return $false }
+    if ($vor -match '^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*[\\/])?(?:python[\d.]*|py)(?:\.exe)?\s') { return ($h.text -notmatch $pyStart) }
+    if ($vor -notmatch '^\s*(?:cat|tee)\b') { return $false }
+    if ($startet -or ($python -and $h.text -match $pyStart)) { return $false }
+    $ziele = @([regex]::Matches(($vor + ' ' + $h.nach), '>{1,2}\|?\s*("[^"]*"|''[^'']*''|[^\s;&|<>]+)') | ForEach-Object { $_.Groups[1].Value })
+    if ($vor -match '^\s*tee\b(.*)$') { $ziele += @((Get-Token $Matches[1]) | Where-Object { $_ -and -not $_.StartsWith('-') -and $_ -notmatch '[<>]' }) }
+    $namen = @($ziele | ForEach-Object { ($_.Trim('"', "'") -split '[\\/]')[-1] })
+    $ohne = $null
+    foreach ($n in $namen) {
+        if ($n -in @('null', 'nul', '$null')) { continue }
+        if (-not $n -or $n -match '[$*?`]') { return $false }
+        # Kommt der Name ausserhalb des eigenen Textes und der eigenen Zeile nochmals vor? Reines Ansehen, git add und ein Start mit
+        # Python ohne Programmstart im Text zaehlen nicht.
+        if ($null -eq $ohne) { $p = if ($h.text) { $cmd.IndexOf($h.text, [StringComparison]::Ordinal) } else { -1 }; $ohne = if ($p -ge 0) { $cmd.Remove($p, $h.text.Length) } else { $cmd } }
+        $rx = [regex]('(?i)(?<![\w.-])' + [regex]::Escape($n) + '(?![\w-]|\.\w)')
+        $uebrig = $rx.Matches($ohne).Count - $rx.Matches($vor + ' ' + ($h.nach -split '[;&|]')[0]).Count
+        if ($uebrig -le 0) { continue }
+        foreach ($m in $rxAnsehen.Matches($ohne)) { $uebrig -= $rx.Matches($m.Value).Count }
+        if ($uebrig -gt 0 -and $h.text -notmatch $pyStart) {
+            foreach ($m in $rxPyDatei.Matches($ohne)) { if ($rx.IsMatch($m.Groups['d'].Value)) { $uebrig-- } }
+        }
+        if ($uebrig -gt 0) { return $false }
+    }
+    return $true
+}
+function Hide-Heredoc([string]$cmd, [string]$werkzeug) {
+    if ($werkzeug -ne 'Bash' -or $cmd.IndexOf('<<') -lt 0) { return $cmd }
+    $zeilen = $cmd.Split([char]10)
+    $enden = New-Object 'System.Collections.Generic.Dictionary[string,object]'
+    for ($i = 0; $i -lt $zeilen.Count; $i++) {
+        $z = $zeilen[$i].Trim()
+        if ($z -notmatch '^[A-Za-z_]\w*$') { continue }
+        if (-not $enden.ContainsKey($z)) { $enden[$z] = New-Object 'System.Collections.Generic.List[int]' }
+        $enden[$z].Add($i)
+    }
+    if (-not $enden.Count) { return $cmd }
+    $rx = [regex]'(?<!<)<<-?[ \t]*(?<q>["'']?)(?<tag>[A-Za-z_]\w*)\k<q>(?=[\s;&|)<>]|$)'
+    $teile = New-Object System.Collections.Generic.List[object]; $sb = New-Object System.Text.StringBuilder; $q = ''
+    for ($i = 0; $i -lt $zeilen.Count; $i++) {
+        $z = $zeilen[$i]; $h = $null
+        if ($z.IndexOf('<<') -ge 0) {
+            foreach ($m in $rx.Matches($z)) {
+                $vor = $z.Substring(0, $m.Index)
+                if (Get-OffenesZitat $vor $q) { continue }
+                $tag = $m.Groups['tag'].Value
+                if ($vor -match '(?:^|\s)#|\(\(' -or -not $enden.ContainsKey($tag)) { break }
+                $p = $enden[$tag].BinarySearch($i + 1); if ($p -lt 0) { $p = -bnot $p }
+                if ($p -ge $enden[$tag].Count) { break }
+                $ende = $enden[$tag][$p]
+                $text = if ($ende -gt $i + 1) { [string]::Join("`n", $zeilen, $i + 1, $ende - $i - 1) } else { '' }
+                $h = @{ vor = $vor; nach = $z.Substring($m.Index + $m.Length).TrimEnd("`r"); tag = $tag; zitiert = [bool]$m.Groups['q'].Value; text = $text; von = $i; ende = $ende }
+                break
+            }
+        }
+        if ($h) { $teile.Add($h); $z = $h.vor + ' ' + $h.nach; $i = $h.ende } else { $teile.Add($z) }
+        [void]$sb.Append($z).Append("`n")
+        $q = Get-OffenesZitat $z $q
+    }
+    $rest = $sb.ToString()
+    $startet = $rest -match '(?im)(?:^|[;&|(])[ \t]*(?:bash|sh|zsh|pwsh|powershell|cmd|source|eval|exec|xargs|chmod|timeout|env|nohup|start|time|command|node|perl|ruby|npm|npx|make|\.\s|\.?/)'
+    $python = $rest -match '(?im)(?:^|[;&|(])[ \t]*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*[\\/])?(?:python[\d.]*|py)(?:\.exe)?\s'
+    $aus = foreach ($t in $teile) {
+        if ($t -is [string]) { $t }
+        elseif (Test-HeredocText $t $cmd $startet $python) { $t.vor + '<<' + $t.tag + $t.nach + "`n" + $t.tag }
+        else { [string]::Join("`n", $zeilen, $t.von, $t.ende - $t.von + 1) }
+    }
+    return ($aus -join "`n")
+}
+
+# Ordner vor dem ersten Platzhalter: a/b/*.md -> a/b/, *.md -> '.'. Ohne Platzhalter oder mit einer Variable davor: $null.
+# Mit IndexOf statt mit einem Muster: Das braucht bei 25 KB in einer Zeile eine halbe Minute.
+function Get-OrdnerVorMuster([string]$p) {
+    $i = $p.IndexOfAny([char[]]'*?$')
+    if ($i -lt 0 -or $p[$i] -eq [char]36) { return $null }
+    $j = if ($i) { $p.LastIndexOfAny([char[]]'\/', $i) } else { -1 }
+    if ($j -ge 0) { return $p.Substring(0, $j + 1) }
+    return '.'
+}
+
+$script:loeschziele = @()
 function Get-ShellSchreibziele([string]$cmd, [string]$werkzeug, $k) {
+    $script:loeschziele = @()
+    $vorigesNach = ''; $vorigesZiel = $null; $wurzel = $k.praefix.TrimEnd('/')
     $erg = New-Object System.Collections.Generic.List[string]
     $platz = [string][char]0x1F
     if ($werkzeug -eq 'Bash') { $cmd = $cmd.Replace('\ ', $platz) }
     $cwd = $Repo
     foreach ($a in (Split-Abschnitte $cmd)) {
+        if ($a.nach -ne '|' -and -not $rxSchreibWort.IsMatch($a.text)) { $vorigesNach = $a.nach; continue }
         $tok = @(foreach ($t in (Get-Token $a.text)) { $t.Replace($platz, ' ') })
         $s = 0
         while ($s -lt $tok.Count -and ($tok[$s] -match '^[A-Za-z_][A-Za-z0-9_]*=' -or $tok[$s] -in @('(', '{', 'then', 'do', 'else'))) { $s++ }
@@ -255,10 +373,11 @@ function Get-ShellSchreibziele([string]$cmd, [string]$werkzeug, $k) {
         [string[]]$rest = @($tok | Select-Object -Skip 1)
         if ($verb -in @('cd', 'set-location', 'pushd', 'sl')) {
             $z = @($rest | Where-Object { -not $_.StartsWith('-') })
-            if ($z.Count -gt 0) { $cwd = [string](Resolve-Pfad $z[0] $cwd) }
+            if ($z.Count -gt 0) { $cwd = [string](Resolve-Pfad $z[0] $cwd) }   # unbekannt (Variable): relative Ziele danach zaehlen nicht
             continue
         }
         $ziele = New-Object System.Collections.Generic.List[string]
+        $loesch = New-Object System.Collections.Generic.List[string]
         # Umleitungen in eine Datei: > ziel, >> ziel, >ziel, 1>ziel, &>ziel (nicht 2>)
         for ($i = 0; $i -lt $tok.Count; $i++) {
             if ($tok[$i] -match '^(?:1|&)?>>?$' -and $i + 1 -lt $tok.Count) { $ziele.Add($tok[$i + 1]) }
@@ -279,7 +398,7 @@ function Get-ShellSchreibziele([string]$cmd, [string]$werkzeug, $k) {
         }
         if ($verb -in $schreibVerben) {
             if ($benannt.Count) { foreach ($b in $benannt) { $ziele.Add($b) } }
-            elseif ($verb -in @('rm', 'del', 'erase', 'remove-item', 'ri', 'tee', 'tee-object', 'touch')) { foreach ($p in $pos) { $ziele.Add($p) } }
+            elseif ($verb -in $loeschVerben -or $verb -in @('tee', 'tee-object', 'touch')) { foreach ($p in $pos) { $ziele.Add($p) } }
             elseif ($pos.Count) { $ziele.Add($pos[0]) }
         } elseif ($verb -in $zielVerben) {
             if ($benannt.Count) { $ziele.Add($benannt[$benannt.Count - 1]) }
@@ -290,9 +409,86 @@ function Get-ShellSchreibziele([string]$cmd, [string]$werkzeug, $k) {
         foreach ($z in $ziele) {
             $rel = Get-Norm $z $k $cwd
             if ($rel -and -not $erg.Contains($rel)) { $erg.Add($rel) }
+            if ($verb -notin $loeschVerben) { continue }
+            # rm ordner/*.md: massgeblich ist der Ordner vor dem ersten Platzhalter
+            if (-not $rel) { $o = Get-OrdnerVorMuster $z; if ($o) { $rel = Get-Norm $o $k $cwd } }
+            if ($rel) { $loesch.Add($rel) }
+        }
+        # Get-ChildItem x | Remove-Item und find x -delete: Ziel ist der erste Pfad des Befehls davor
+        if ($verb -in $loeschVerben -and $ziele.Count -eq 0 -and $vorigesNach -eq '|' -and $vorigesZiel) { $loesch.Add($vorigesZiel) }
+        $ersterPfad = @(@($benannt) + @($pos) | Where-Object { $_ }) | Select-Object -First 1
+        $o = if ($ersterPfad) { Get-OrdnerVorMuster $ersterPfad } else { '.' }
+        $norm = Get-Norm $(if ($o) { $o } else { [string]$ersterPfad }) $k $cwd
+        if ($verb -eq 'find' -and @($rest | Where-Object { $_ -eq '-delete' -or $_ -match '^(?:rm|unlink)$' }).Count -and $norm) { $loesch.Add($norm) }
+        if ($vorigesNach -ne '|') { $vorigesZiel = $norm }
+        $vorigesNach = $a.nach
+        foreach ($m in [regex]::Matches($a.text, '(?i)::Delete\(\s*["'']([^"''$]+)["'']')) { $n = Get-Norm $m.Groups[1].Value $k $cwd; if ($n) { $loesch.Add($n) } }
+        # Nur Dateien im Repo: Scratchpad und Artefakte sind frei
+        foreach ($l in $loesch) { if ($l -notmatch $rxAbs -or $l -eq $wurzel) { $script:loeschziele += $l } }
+    }
+    if (-not $script:loeschziele.Count) { $script:loeschziele = @(Get-VerschachtelteLoeschziele $cmd $k $wurzel) }
+    return , $erg
+}
+
+# Loeschen in Bloecken, Schleifen und hinter Vorsaetzen: if (...) { Remove-Item x }, for f in x/*; do rm "$f"; done,
+# ... | xargs rm, sudo rm, /bin/rm, cmd /c "del x". Liefert Ziele im Repo.
+$rxLoesch = [regex]('(?i)^\s*(?:(?:then|do|else|sudo|command|builtin|exec|time|env|&|[A-Za-z_]\w*=\S*)\s+)*(?<x>xargs\s+(?:-\S+\s+(?:\d+\s+|\{\}\s+)?)*)?(?:\S*[\\/])?(?:' + ($loeschVerben -join '|') + ')(?:\.exe)?(?:\s+(?<rest>.*))?$')
+$rxLoeschWort = [regex]('(?i)(?<![\w-])(?:' + ($loeschVerben -join '|') + ')(?![\w-])')
+$mitWert = @('-erroraction', '-ea', '-warningaction', '-wa', '-informationaction', '-errorvariable', '-ev', '-outvariable', '-ov', '-filter', '-include', '-exclude', '-stream', '-credential', '-depth')
+# Pfade in den Argumenten eines Befehls: ohne Schalter, ohne den Wert eines Schalters und ohne das Ziel einer Umleitung
+function Get-Pfadworte([string]$text) {
+    $w = Get-Token $text
+    for ($i = 0; $i -lt $w.Count; $i++) {
+        if (-not $w[$i]) { continue }
+        if ($w[$i] -match '^(?:\d|&|\*)?>{1,2}(.*)$') { if (-not $Matches[1]) { $i++ }; continue }
+        if ($w[$i].StartsWith('-')) { if ($w[$i].ToLowerInvariant() -in $mitWert) { $i++ }; continue }
+        if ($w[$i] -match '^(?:/[a-z]|\(|get-childitem|gci|dir|ls)$') { continue }
+        $w[$i]
+    }
+}
+function Get-VerschachtelteLoeschziele([string]$cmd, $k, [string]$wurzel) {
+    if (-not $rxLoeschWort.IsMatch($cmd)) { return }
+    $teile = Get-Teilbefehle $cmd
+    # Relative Ziele zaehlen nur, wenn kein cd aus dem Repo hinausfuehrt
+    $relativ = $true
+    foreach ($t in $teile) {
+        if ($t -notmatch '^\s*(?:cd|pushd|set-location|sl)\s+(.+)$') { continue }
+        $z = @((Get-Token $Matches[1]) | Where-Object { -not $_.StartsWith('-') })
+        if ($z.Count) { $n = Get-Norm $z[0] $k $Repo; if (-not $n -or ($n -match $rxAbs -and $n -ne $wurzel)) { $relativ = $false } }
+    }
+    # Woher kommen $f, $_ und die Eingabe von xargs: je Schleifenvariable ihre Liste; fuer $_, xargs, "while read f" und ein nacktes
+    # Remove-Item die Auflistungen, nach denen eine Pipe steht und in deren Teil geloescht wird. Jede andere Variable bleibt offen.
+    $quellen = @{}; $rohr = @()
+    foreach ($m in [regex]::Matches($cmd, '(?im)\bfor[ \t]+(\w+)[ \t]+in[ \t]+([^;\n]*)|\bforeach\s*\(\s*\$(\w+)\s+in\s+([^;|\n)]*)')) {
+        $name = $m.Groups[1].Value + $m.Groups[3].Value
+        $quellen[$name] = @($quellen[$name]) + @(Get-Pfadworte ($m.Groups[2].Value + $m.Groups[4].Value))
+    }
+    $listen = [regex]::Matches($cmd, '(?im)(?:^|[;|({=]|&&)[ \t]*(?:get-childitem|gci|dir|ls|find)\b([^;|\n)]*)(?:\)[^;|\n]*)?')
+    for ($i = 0; $i -lt $listen.Count; $i++) {
+        $ab = $listen[$i].Index + $listen[$i].Length
+        if ($ab -ge $cmd.Length -or $cmd[$ab] -ne [char]124 -or ($ab + 1 -lt $cmd.Length -and $cmd[$ab + 1] -eq [char]124)) { continue }
+        $bis = if ($i + 1 -lt $listen.Count) { $listen[$i + 1].Index } else { $cmd.Length }
+        if ($bis -le $ab -or $cmd.Substring($ab, $bis - $ab) -notmatch $rxLoeschWort) { continue }
+        $w = @(Get-Pfadworte $listen[$i].Groups[1].Value)
+        $rohr += $(if ($w.Count) { $w[0] } else { '.' })
+    }
+    foreach ($m in [regex]::Matches($cmd, '(?i)\bread[ \t]+(?:-\w+[ \t]+)*(\w+)')) { $quellen[$m.Groups[1].Value] = @($quellen[$m.Groups[1].Value]) + $rohr }
+    foreach ($t in $teile) {
+        $m = $rxLoesch.Match($t)
+        if (-not $m.Success) { continue }
+        $z = @(Get-Pfadworte $m.Groups['rest'].Value)
+        if ($m.Groups['x'].Success -or -not $z.Count) { $z = $rohr }
+        foreach ($p in @(foreach ($p in $z) {
+                    if ($p -notmatch '^\$\{?(\w+)') { $p }
+                    elseif ($Matches[1] -in @('_', 'PSItem')) { $rohr }
+                    elseif ($quellen.ContainsKey($Matches[1])) { $quellen[$Matches[1]] }
+                })) {
+            if (-not $p -or (-not $relativ -and $p -notmatch '^(?:[A-Za-z]:)?[\\/]')) { continue }
+            $o = Get-OrdnerVorMuster $p
+            $n = Get-Norm $(if ($o) { $o } else { $p }) $k $Repo
+            if ($n -and ($n -notmatch $rxAbs -or $n -eq $wurzel)) { $n }
         }
     }
-    return , $erg
 }
 
 # Zustand: lesungen je Pfad mit voll, teil und Bereichen als Text "von-bis" (robust in 5.1 und 7)
@@ -499,12 +695,13 @@ function Get-Urteile($name, $eingabe, $stand, $k, [bool]$merkeAlle = $true) {
         if ($u) { $erg += $u }
         $erg += @(Get-ZielUrteile $norm $stand $k $merkeAlle)
     } elseif ($name -eq 'Bash' -or $name -eq 'PowerShell') {
-        foreach ($rel in (Get-ShellSchreibziele ([string]$eingabe.command) $name $k)) {
+        $cmd = Hide-Heredoc ([string]$eingabe.command) $name
+        foreach ($rel in (Get-ShellSchreibziele $cmd $name $k)) {
             $u = Get-OrdnerUrteil $rel $stand $k $merkeAlle
             if ($u) { $u.werkzeugweg = 'shell'; $erg += $u }
             $erg += @(Get-ZielUrteile $rel $stand $k $merkeAlle)
         }
-        $cmd = ([string]$eingabe.command)
+        if ($cfg.loeschen -and $script:loeschziele.Count) { $erg += @(Get-RegelUrteil $cfg.loeschen ([string]$script:loeschziele[0]) $stand $k $merkeAlle) }
         $teile = $null
         foreach ($b in @($cfg.befehle)) {
             if ($b.abschnitt) {

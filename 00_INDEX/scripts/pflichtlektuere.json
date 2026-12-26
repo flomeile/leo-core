@@ -53,8 +53,19 @@
       "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Lesen oder Schreiben in einem fremden System das Modul Fremde Systeme lesen"
     },
     {
+      "name": "archiv-befehl-pipe",
+      "_muster": "echo mit einem Archivpfad vor einer Pipe: Der Pfad steht nur im Text, die Pipe reicht ihn an den naechsten Befehl weiter",
+      "muster": "(?i)(?:^|[;&\\n])\\s*(?:echo|printf|write-output|write-host)\\b[^;&\\n|]*{REPONAME}(?:\\\\)? archiv[^;&\\n|]*\\|(?!\\|)",
+      "pflicht": [
+        "10_System/Regeln/Suchen und Werkzeuge.md"
+      ],
+      "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Gang ins Belegarchiv das Modul Suchen und Werkzeuge lesen"
+    },
+    {
       "name": "archiv-befehl",
-      "muster": "(?i)[\\\\/]{REPONAME}(?:\\\\)? archiv(?:[\\\\/\\\"']|\\s|$)",
+      "abschnitt": true,
+      "_muster": "ein Archivpfad, den echo oder printf nur ausgibt, zaehlt nicht",
+      "muster": "(?i)^(?!\\s*(?:echo|printf|write-output|write-host)\\b(?![^\\n]*(?:`|\\$\\())[^>|]*$)[\\s\\S]*?[\\\\/]{REPONAME}(?:\\\\)? archiv(?:[\\\\/\\\"']|\\s|$)",
       "pflicht": [
         "10_System/Regeln/Suchen und Werkzeuge.md"
       ],
@@ -70,6 +81,14 @@
       "grund": "AGENTS.md, Tabelle der Regelmodule: vor der Arbeit mit einem fremden Repo das Modul Suchen und Werkzeuge lesen"
     }
   ],
+  "loeschen": {
+    "name": "repo-loeschen",
+    "_was": "rm, Remove-Item und Verwandte auf eine Datei im Repo; ausserhalb (Temp-Ordner, Artefakte) frei. git rm und git clean deckt git-aendern ab.",
+    "pflicht": [
+      "10_System/Regeln/Git.md"
+    ],
+    "grund": "AGENTS.md, Tabelle der Regelmodule: vor dem Loeschen einer Datei das Modul Git lesen"
+  },
   "ziele": [
     {
       "name": "neue-notiz",

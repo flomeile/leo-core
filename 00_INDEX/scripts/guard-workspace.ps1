@@ -367,7 +367,8 @@ if ($tool -in @("Bash", "PowerShell")) {
         '\buniq\b(?:\s+(?>-[fsw]\s+\d+|-\S+))*(?:\s+(?![-<>\d]*[<>])(?!-)(?:"[^"]*"|''[^'']*''|[^\s;|&<>"'']+)){2}',
         '\bmklink\b','\bln\s+-','\binstall\s+-','\bdd\s+[^|;&\r\n]*\bof=','\brsync\b','\btruncate\b',
         # Seit 7.0: git schreibt auch aus Lesebefehlen in eine Datei (git log --output=ziel, git archive -o ziel).
-        '\bgit(?:\.exe)?\b[^|;&\r\n]*\s--out(?!put-indicator)','\bgit(?:\.exe)?\b[^|;&\r\n]*\s(?:archive|format-patch)\b[^|;&\r\n]*\s-o'
+        '\bgit(?:\.exe)?\b[^|;&\r\n]*\s--out(?!put-indicator)','\bgit(?:\.exe)?\b[^|;&\r\n]*\s(?:archive|format-patch)\b[^|;&\r\n]*\s-o',
+        '\bfind\b[^|;&\r\n]*\s-(?:delete|fprint0?|fprintf|fls)\b'
     )
 
     # Dauerhafte Ausfuehrung ausserhalb der Session (seit 6.7): Ein geplanter Task, ein Dienst oder ein Autostart laeuft
@@ -391,19 +392,19 @@ if ($tool -in @("Bash", "PowerShell")) {
     $isWrite = $false
     foreach ($v in $writeVerbs) { if ($cmd -match $v) { $isWrite = $true; break } }
     # Kurze Befehlswoerter (seit 6.7) zaehlen nur an Befehlsstelle und ausserhalb von Zitaten: "grep 'a\|copy b'" ist Lesen.
-    # Seit 7.0 auch hinter einer Zuweisung ($x = ni ziel), dazu install und sort mit -o (sort -Bottom liest nur).
-    $kurzRx = '(?im)(?:^|[;&|({]|\bcmd(?:\.exe)?\s+/c|\$[\w:.\[\]]+\s*\+?=)\s*"?(?:copy|move|ren|rename|rd|md|ri|rni|mi|ni|cpi|ac|clc|sc|sp|(?:[^\s;&|()'']*/)?(?:ln|ditto|install|sort(?:\.exe)?(?=[^|;&\r\n]*\s(?:-(?!bottom)[bcdfghimnrsuvz]*o|--o|/o(?:utput)?\s))))\s(?!\s*[-+*/]?=\s)'
+    # Seit 7.0 auch hinter einer Zuweisung ($x = ni ziel), dazu install, zip, split, shred, unlink und sort mit -o (sort -Bottom liest nur).
+    $kurzRx = '(?im)(?:^|[;&|({]|\bcmd(?:\.exe)?\s+/c|\$[\w:.\[\]]+\s*\+?=)\s*"?(?:copy|move|ren|rename|rd|md|ri|rni|mi|ni|cpi|ac|clc|sc|sp|(?:[^\s;&|()'']*/)?(?:ln|ditto|install|zip|split|csplit|shred|unlink|sort(?:\.exe)?(?=[^|;&\r\n]*\s(?:-(?!bottom)[bcdfghimnrsuvz]*o|--o|/o(?:utput)?\s))))\s(?!\s*[-+*/]?=\s)'
     if (-not $isWrite) { foreach ($t in (@($ohneZitat) + $verschachtelt)) { if ($t -match $kurzRx) { $isWrite = $true; break } } }
 
-    # Einfache Umleitung der Standardausgabe in eine Datei (seit 4.8): "printf x > ziel"
+    # Einfache Umleitung in eine Datei (seit 4.8): "printf x > ziel"
     # schreibt, ohne dass ein Schreibverb vorkommt. Ausgenommen sind Stream-Umleitungen
-    # (2>, 2>&1, >&2, *>), Wegwerfen (>/dev/null, >$null), Pfeile und Vergleiche in Code
+    # (2>&1, >&2), Wegwerfen (>/dev/null, >$null), Pfeile und Vergleiche in Code
     # (->, =>, >=) und ein > in einer zitierten Zeichenkette ("printf 'a > b'"). Die
     # erste Fassung zaehlte jedes > und sperrte damit jedes lesende Kommando mit
     # 2>/dev/null und einem Pfad ausserhalb; das traefe fast jede Sitzung.
-    # Seit 4.11 gilt das Wegwerfen auch zitiert (>"/dev/null"). Seit 7.0 zaehlen >| (Bash, auch bei gesetztem noclobber) und
-    # die Umleitung aller Ausgaben zusammen: &> in Bash, *> in PowerShell.
-    $umleitungRx = '(?:(?<![>&=*-])(?<![02-9])|(?<=(?:^|[^>&])&)|(?<=(?:^|\s)\*))>\|?(?![>&=|])\s*(?![''"]?/dev/null\b|\$null\b)("([^"\r\n]+)"|''([^''\r\n]+)''|([^\s"'';|&)<>]+))'
+    # Seit 4.11 gilt das Wegwerfen auch zitiert (>"/dev/null"). Seit 7.0 zaehlen auch >| (Bash, trotz noclobber), 2> und
+    # die Umleitung aller Ausgaben zusammen: &> und >& in Bash, *> in PowerShell.
+    $umleitungRx = '(?<![>=-])(?:>\|?(?![>&=|])|>&(?!\s*[0-9-]))\s*(?![''"]?/dev/null\b|\$null\b)("([^"\r\n]+)"|''([^''\r\n]+)''|([^\s"'';|&)<>]+))'
     function Get-Umleitungsziele([string]$text) {
         $zitate = [regex]::Matches($text, $quotedPattern)
         foreach ($m in [regex]::Matches($text, $umleitungRx)) {
@@ -467,7 +468,8 @@ if ($tool -in @("Bash", "PowerShell")) {
     $cmdN = Expand-BekannteVariablen $cmdO
     # Wer nur liest, ist kein Ziel (seit 7.0): "mkdir -p <Scratchpad>; diff x <Schutzkopie>" war gesperrt, obwohl fremd nur
     # gelesen wird. Ein Befehl zwischen ;, && und || faellt aus der Pfadsuche, wenn jedes Glied seiner Pipeline mit einem
-    # Lesebefehl beginnt und er weder umleitet noch etwas einsetzt, ausfuehrt oder in eine Variable oder Datei ablegt.
+    # Lesebefehl beginnt und er weder etwas einsetzt noch ausfuehrt noch in eine Variable oder Datei ablegt. Leitet er um
+    # ("grep x <fremd> > 90_Inbox/b.txt"), bleibt nur das Ziel der Umleitung stehen.
     # Nicht auf der Liste, weil sie selbst schreiben koennen: less (-o), uniq mit zwei Dateien, sed -n ausser "1,40p" oder
     # "/x/p". Eine Klammer (PowerShell fuehrt "cat (copy a b)" aus) und ein maskiertes oder nicht aufgehendes Zitat heben die
     # Ausnahme auf, weil dann nicht sicher ist, wo ein Befehl endet.
@@ -477,13 +479,19 @@ if ($tool -in @("Bash", "PowerShell")) {
     # darunter "test D:/ziel") oder nicht ("dir Ordner\" und darunter ein Copy-Item), haengt von der Shell und vom Ort ab.
     $klar = ($cmdN -notmatch '\\["'']' -and $cmdN -notmatch '[\\`][ \t]*[\r\n]' -and [regex]::Replace($cmdN, $zitatRx, '') -notmatch '["'']')
     if ($klar) {
+        $cmdN = [regex]::Replace($cmdN, '(?<![<>&])[0-9]?>&[0-9](?![\w./\\-])|(?<![<>&=-])[0-9]?>\s*(?:/dev/null|\$null)(?![\w./\\-])', ' ', 'IgnoreCase')
+        $umlRx = '(?<![<>&=*0-9-])[12]?>{1,2}(?![>&=|(])\s*("[^"$`\r\n]+"|''[^''\r\n]+''|[^\s"''`$;|&()<>{}]+)(?=\s|\||$)'
         $cmdN = [regex]::Replace($cmdN, '(?:"[^"\r\n]*"|''[^''\r\n]*''|[^"'';&\r\n])+', {
             param($m)
-            $teil = $m.Value
-            if ($teil -match '[><`{]|\$\(|--out|-OutVariable|-ov\b|-PipelineVariable|-pv\b|\s-i\b' -or $teil -cmatch '\s-O|--open|--pre\b') { return $teil }
-            if ([regex]::Replace($teil, $zitatRx, ' ') -match '\(') { return $teil }
-            foreach ($glied in [regex]::Matches($teil, '(?:"[^"\r\n]*"|''[^''\r\n]*''|[^"''|])+')) { if ($glied.Value -notmatch $nurLesenRx) { return $teil } }
-            return ' '
+            $ganz = $m.Value
+            $pfeile = @([regex]::Matches([regex]::Replace($ganz, $zitatRx, { param($q) '_' * $q.Length }), '>'))
+            $uml = @([regex]::Matches($ganz, $umlRx) | Where-Object { $i = $_.Index; @($pfeile | Where-Object { $_.Index -ge $i -and $_.Index -le ($i + 1) }).Count })
+            $teil = $ganz
+            for ($n = $uml.Count - 1; $n -ge 0; $n--) { $teil = $teil.Remove($uml[$n].Index, $uml[$n].Length) }
+            if ($teil -match '[><`{]|\$\(|--out|-OutVariable|-ov\b|-PipelineVariable|-pv\b|\s-i\b' -or $teil -cmatch '\s-O|--open|--pre\b') { return $ganz }
+            if ([regex]::Replace($teil, $zitatRx, ' ') -match '\(') { return $ganz }
+            foreach ($glied in [regex]::Matches($teil, '(?:"[^"\r\n]*"|''[^''\r\n]*''|[^"''|])+')) { if ($glied.Value -notmatch $nurLesenRx) { return $ganz } }
+            return ' ' + (@($uml | ForEach-Object { '> ' + $_.Groups[1].Value }) -join ' ') + ' '
         })
     }
     # Beim Kopieren wird nur das Ziel geschrieben (seit 7.0): "cp <fremd>/a.md 90_Inbox/a.md" war gesperrt, obwohl draussen

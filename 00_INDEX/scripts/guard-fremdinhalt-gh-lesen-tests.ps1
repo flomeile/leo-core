@@ -55,6 +55,25 @@ foreach ($ps in @($false, $true)) {
     Fall 'frei' 'gh repo create neu --private -d "a/b und c"' $ps
     Fall 'ask' 'gh repo sync && gh issue comment 1 -R fremd/repo --body x' $ps
     Fall 'ask' 'cd "a|b"; gh issue comment 1 --body x' $ps
+    # Schalter ohne Wert, anderer Host, Ziel in einer Variablen
+    Fall 'ask' 'gh pr review --comment https://github.com/fremd/repo/pull/3 --body x' $ps
+    Fall 'ask' 'gh issue edit --remove-milestone https://github.com/fremd/repo/issues/5 --body x' $ps
+    Fall 'ask' 'gh repo create --private --add-readme fremd/neu' $ps
+    Fall 'ask' 'gh repo edit --template fremd/repo' $ps
+    Fall 'ask' 'gh issue transfer 5 fremd/repo' $ps
+    Fall 'frei' 'gh issue close 12 --comment "siehe https://github.com/fremd/repo/issues/3"' $ps
+    Fall 'frei' 'gh issue close 12 --comment https://github.com/fremd/repo/issues/3' $ps
+    Fall 'ask' 'gh issue comment 1 -R boese.example/mein-konto/x --body y' $ps
+    Fall 'ask' 'gh issue comment 1 -R github.com/fremd/repo --body y' $ps
+    Fall 'ask' 'gh issue comment 1 -R https://github.com/fremd/repo.git --body y' $ps
+    Fall 'frei' 'gh issue comment 1 -R github.com/mein-konto/x --body y' $ps 'C:\gibt\es\nicht'
+    Fall 'ask' 'gh issue comment https://boese.example/mein-konto/x/issues/1 --body y' $ps
+    Fall 'ask' 'gh api --hostname boese.example repos/mein-konto/x/issues -f body=y' $ps
+    Fall 'frei' 'gh api --hostname github.com repos/mein-konto/x/issues -f body=y' $ps
+    Fall 'ask' 'bash -ec "gh issue comment 1 -R fremd/repo --body x"' $ps
+    Fall 'ask' 'cmd //c gh issue comment 1 -R fremd/repo --body x' $ps
+    Fall 'ask' 'pwsh -Comm "gh issue comment 1 -R fremd/repo --body x"' $ps
+    Fall 'ask' 'powershell "gh issue comment 1 -R fremd/repo --body x"' $ps
     Fall 'ask' 'gh discussion create -R fremd/repo --title x' $ps
     Fall 'ask' 'gh -R fremd/repo issue comment 1 --body x' $ps
     Fall 'ask' 'gh issue -R fremd/repo comment 1 --body x' $ps
@@ -180,6 +199,30 @@ Fall 'ask' 'iex "gh pr create -R fremd/repo --title x"' $true
 Fall 'frei' 'gh pr create --title x && gh pr view' $true
 Fall 'ask' 'gh pr create --title "Er sagt `"ok; gut`"" -R fremd/repo' $true
 Fall 'frei' 'Set-Location "C:\gibt\es\nicht"; Get-ChildItem' $true
+Fall 'ask' 'U=https://github.com/fremd/repo/issues/1; gh issue comment "$U" --body x'
+Fall 'ask' 'for u in https://github.com/fremd/repo/issues/1; do gh issue comment $u --body x; done'
+Fall 'ask' 'echo https://github.com/fremd/repo/issues/1 | xargs -I{} gh issue comment {} --body x'
+Fall 'ask' 'echo https://github.com/fremd/repo/issues/1 | xargs gh issue comment --body x'
+Fall 'ask' '$u = "https://github.com/fremd/repo/issues/1"; gh issue comment $u --body x' $true
+Fall 'frei' 'N=$(gh issue list --json number -q ".[0].number"); gh issue comment "$N" --body x'
+Fall 'frei' 'U=https://github.com/mein-konto/grundgeruest/issues/1; gh issue comment "$U" --body x'
+Fall 'ask' 'GH_HOST=boese.example gh issue comment 1 -R mein-konto/x --body y'
+Fall 'ask' '$env:GH_HOST = "boese.example"; gh issue comment 1 -R mein-konto/x --body y' $true
+Fall 'frei' 'GH_HOST=github.com gh issue comment 1 -R mein-konto/x --body y'
+Fall 'ask' 'echo ${x:-$(gh issue comment 1 -R fremd/repo --body y)}'
+Fall 'ask' 'echo "${x:-`gh issue comment 1 -R fremd/repo --body y`}"'
+Fall 'ask' 'echo ${x:-$(gh issue comment 1 --body } -R fremd/repo)}'
+Fall 'frei' 'echo ${x:-a} ${y%/*} ${#z}; gh issue comment 1 -R mein-konto/x --body "${b}"'
+Fall 'ask' 'find . -name "*.md" -exec gh issue comment 1 -R fremd/repo --body-file {} \;'
+Fall 'frei' '$x = $a ?? 1; gh pr create --title x --body y' $true
+Fall 'ask' '$x = $a ?? 1; gh pr create --title x --body y -R fremd/repo' $true
+Fall 'ask' (('${x:-' * 5000) + '; gh pr create -R fremd/repo --title x') $false $eigen 6
+# -Exec ist kein -c, eigenes -R neben einer fremden Adresse im Text, Abbruch nach Zeit
+Fall 'ask' 'pwsh -NoProfile -Exec Bypass -Command "gh issue comment 1 -R fremd/repo --body x"'
+Fall 'ask' 'powershell -exec bypass -c "gh issue comment 1 -R fremd/repo --body x"'
+Fall 'frei' 'N=5; gh issue comment $N -R mein-konto/x --body "Vorbild: https://github.com/fremd/repo"'
+Fall 'ask' 'U=https://github.com/fremd/repo/issues/1; gh issue comment $U -R mein-konto/x --body y'
+Fall 'ask' ('gh issue comment 1 --body "' + ('$(x)' * 20000) + '" -R fremd/repo') $false $eigen 12
 # Laufzeit: im Betrieb hat die ganze Sperre 15 Sekunden
 Fall 'frei' ((';a=1' * 15000) + '; gh pr list') $false $eigen 6
 Fall 'ask' ('echo "' + ('x' * 100000) + "${n}gh pr create -R fremd/repo") $false $eigen 6

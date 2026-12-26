@@ -480,6 +480,26 @@ $neuFaelle += @(
     # PowerShell nimmt auch den Halbgeviertstrich als Zeichen fuer einen Parameter.
     @{ n = "307 Halbgeviertstrich vor Schalter"; erw = "DENY"; tool = "PowerShell"; cmd = "Copy-Item '$fremdS/x.md' $([char]0x2013)PassThru" }
     @{ n = "308 Halbgeviertstrich vor Ziel"; erw = "DENY"; tool = "PowerShell"; cmd = "Copy-Item $([char]0x2013)Destination '$fremdS/x.md' a.md" }
+    # Seit 7.0: Lesen mit Umleitung (nur das Ziel zaehlt), Fehlerausgabe in eine Datei, weitere Schreibbefehle
+    @{ n = "309 fremd gelesen, ins Repo umgeleitet"; erw = "PASS"; tool = "Bash"; cmd = "mkdir -p 90_Inbox/x; grep -c a $fremdS/a.txt > 90_Inbox/x/b.txt" }
+    @{ n = "310 dasselbe mit Pipe und >>";  erw = "PASS"; tool = "Bash"; cmd = "mkdir -p 90_Inbox/x; grep -c a $fremdS/a.txt 2>/dev/null | head -3 >> '$repo/90_Inbox/x/b.txt'" }
+    @{ n = "311 dasselbe mit 2>&1";         erw = "PASS"; tool = "Bash"; cmd = "mkdir -p 90_Inbox/x; grep -c a $fremdS/a.txt 2>&1" }
+    @{ n = "312 nach aussen umgeleitet";    erw = "DENY"; tool = "Bash"; cmd = "mkdir -p 90_Inbox/x; grep -c a a.txt > $fremdS/b.txt" }
+    @{ n = "313 tee nach aussen, dann >";   erw = "DENY"; tool = "Bash"; cmd = "mkdir -p 90_Inbox/x; cat a.txt | tee $fremdS/b.txt > 90_Inbox/x/b.txt" }
+    @{ n = "314 Ziel eingesetzt";           erw = "DENY"; tool = "Bash"; cmd = "mkdir -p 90_Inbox/x; cat a.txt > `"`$(echo $fremdS/b.txt)`"" }
+    @{ n = "315 rg --pre mit Umleitung";    erw = "DENY"; tool = "Bash"; cmd = "mkdir x; rg --pre $fremdS/tool a > 90_Inbox/b.txt" }
+    @{ n = "316 Sort-Object -Property";     erw = "PASS"; tool = "PowerShell"; cmd = "Get-ChildItem '$fremdS' -Recurse | Where-Object { `$_.Length } | Sort-Object -Property Length" }
+    @{ n = "317 sort -to";                  erw = "PASS"; tool = "Bash"; cmd = "ls $fremdS | sort -to -k2" }
+    @{ n = "318 sort -ro";                  erw = "DENY"; tool = "Bash"; cmd = "sort -ro $fremdS/x.txt a.txt" }
+    @{ n = "319 Fehlerausgabe nach aussen"; erw = "DENY"; tool = "Bash"; cmd = "cat a 2> $fremdS/x" }
+    @{ n = "320 >& nach aussen";            erw = "DENY"; tool = "Bash"; cmd = "cat a >& $fremdS/x" }
+    @{ n = "321 Fehlerausgabe verworfen";   erw = "PASS"; tool = "Bash"; cmd = "python $fremdS/x.py 2>/dev/null 2>&1 >&2" }
+    @{ n = "322 Fehlerausgabe ins Repo";    erw = "PASS"; tool = "Bash"; cmd = "python $fremdS/x.py 2> 90_Inbox/log.txt" }
+    @{ n = "323 find -delete";              erw = "DENY"; tool = "Bash"; cmd = "find $fremdS -name '*.tmp' -delete" }
+    @{ n = "324 find lesend";               erw = "PASS"; tool = "Bash"; cmd = "find $fremdS -name '*.tmp' -newer a.txt" }
+    @{ n = "325 install mit Pfad";          erw = "DENY"; tool = "Bash"; cmd = "/usr/bin/install a.txt $fremdS/" }
+    @{ n = "326 zip nach aussen";           erw = "DENY"; tool = "Bash"; cmd = "zip -r $fremdS/x.zip a.txt" }
+    @{ n = "327 split im Text";             erw = "PASS"; tool = "Bash"; cmd = "grep 'split a' $fremdS/x.txt" }
 )
 if (-not $IsMacOS) {
     $neuFaelle += , @{ n = "199 GNU-sed -i '' und Datei"; erw = "DENY"; tool = "Bash"; cmd = "sed -n -i '' '$fremdG/a.txt'" }

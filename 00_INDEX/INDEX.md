@@ -14,13 +14,14 @@ Im frischen Kern ist die Themenbereichs-Liste leer, bis du den ersten Themenordn
 
 ## Ordnerbaum (mechanisch aktuell)
 <!-- AUTO:BAUM:BEGIN -->
-Stand: 2026-12-26 18:42 (mechanisch aktualisiert, Anzahl = .md-Dateien inkl. Unterordner)
+Stand: 2026-12-26 19:29 (mechanisch aktualisiert, Anzahl = .md-Dateien inkl. Unterordner)
 
 - .codex\  (0 Dateien)
 - 00_INDEX\  (1 Dateien)
   - githooks\  (0 Dateien)
   - scripts\  (0 Dateien)
     - lib\  (0 Dateien)
+      - __pycache__\  (0 Dateien)
 - 01_Basiskontext\  (4 Dateien)
 - 02_Skills\  (14 Dateien)
 - 03_Sessionlogs\  (1 Dateien)
