@@ -150,7 +150,8 @@ foreach ($f in @(
     @('PowerShell', "git -C `"$repo`" commit -m 'x' -- a.md"), @('PowerShell', '& "C:\Program Files\Git\cmd\git.exe" reset --hard'), @('PowerShell', 'foreach ($f in $l) { git restore $f }'),
     @('PowerShell', "git commit -m @'`nZeile`n'@ -- a.md"), @('PowerShell', 'pwsh -NoProfile -Command "git merge x"'), @('PowerShell', 'git branch -D alt'), @('Bash', 'env git push'), @('Bash', 'command git commit -m x -- a.md'), @('Bash', 'eval "git push"'), @('Bash', 'ls a | xargs git rm'),
     @('PowerShell', 'cmd /c git push'), @('PowerShell', '$x = git push 2>&1'), @('Bash', 'git tag -d v1'), @('Bash', 'git update-ref -d refs/heads/x'),
-    @('PowerShell', 'git -C D:\Ordner\ commit -m x'), @('Bash', 'git --work-tree="/x/a b" commit -m x'), @('Bash', 'git -c "a=b c" -c x=''y z'' push'), @('Bash', 'git -C /x/a\ b push'), @('Bash', 'git -p merge x'))) { Soll ($f[0] + ': ' + ($f[1].Replace($repo, '<repo>').Replace($R, '<repo>') -split "`n")[0]) $f[0] (B $f[1]) 'Git' }
+    @('PowerShell', 'git -C D:\Ordner\ commit -m x'), @('Bash', 'git --work-tree="/x/a b" commit -m x'), @('Bash', 'git -c "a=b c" -c x=''y z'' push'), @('Bash', 'git -C /x/a\ b push'), @('Bash', 'git -p merge x'),
+    @('Bash', 'GIT_AUTHOR_NAME="Alex Muster" git commit -m x -- a.md'), @('PowerShell', 'if (Test-Path $p) { & "C:\Program Files\Git\cmd\git.exe" push }'), @('Bash', 'echo "$(git push 2>&1)"'), @('PowerShell', '[string]$r = git push'), @('PowerShell', '$env:X = git push'))) { Soll ($f[0] + ': ' + ($f[1].Replace($repo, '<repo>').Replace($R, '<repo>') -split "`n")[0]) $f[0] (B $f[1]) 'Git' }
 foreach ($f in @(
     @('Bash', 'git status -sb && git log -1 && git diff HEAD'), @('Bash', 'git fetch origin; git branch -vv'), @('Bash', 'git add -- a.md'), @('Bash', 'grep -rn "git commit" .'), @('Bash', 'echo "vor git push lesen"'),
     @('Bash', 'git log --grep "revert" -5'), @('Bash', 'git show HEAD:commit.md'), @('Bash', 'git commit --help'), @('Bash', 'git log -- push'), @('Bash', 'git -C commit status'), @('Bash', 'gh pr view 3'), @('PowerShell', "Select-String -Path a.md -Pattern 'git reset'"), @('PowerShell', 'git stash list'))) { Frei ($f[0] + ': ' + $f[1]) $f[0] (B $f[1]) }
@@ -163,6 +164,19 @@ Pruefe 'Muster fuer Git bleibt bei 25 Optionen schnell' ($rxGit -and -not $lang.
 "3 Fremde Systeme"
 Soll 'Tabelle abrufen' 'Bash' (B 'python 00_INDEX/scripts/lib/google-sheets-fetch.py --id x') 'Fremde Systeme'
 Soll 'nach einem Trennzeichen' 'Bash' (B "cd `"$R`"; X=1 python 00_INDEX/scripts/lib/google-sheets-fetch.py --id x") 'Fremde Systeme'
+# Pfad in Anfuehrungszeichen, Umgebungswert mit Leerzeichen, Bloecke
+$Z = 'python "C:/Mein Leo/00_INDEX/scripts/lib/google-sheets-fetch.py" --id x'
+Soll 'Pfad in Anfuehrungszeichen' 'Bash' (B $Z) 'Fremde Systeme'
+Soll 'Umgebungswert mit Leerzeichen davor' 'Bash' (B ('TITEL="Liste: Garten 1" ' + $Z)) 'Fremde Systeme'
+Soll 'if-Block mit Pfad in Anfuehrungszeichen' 'PowerShell' (B ('if (Test-Path $p) { ' + $Z + ' }')) 'Fremde Systeme'
+Soll 'ForEach-Object mit Pfad in Anfuehrungszeichen' 'PowerShell' (B ('$l | ForEach-Object { ' + $Z + ' }')) 'Fremde Systeme'
+Soll 'foreach mit Pfad in Anfuehrungszeichen' 'PowerShell' (B ('foreach ($x in 1,2) { ' + $Z + ' }')) 'Fremde Systeme'
+Soll 'Befehlsersetzung in Anfuehrungszeichen' 'Bash' (B ('cd /x; echo "$(' + $Z + ')"')) 'Fremde Systeme'
+Soll 'Zuweisung mit Typ' 'PowerShell' (B ('[string]$r = ' + $Z)) 'Fremde Systeme'
+Frei 'Zuweisung mit Lesebefehl' 'PowerShell' (B '$t = Get-Content C:\x\00_INDEX\scripts\lib\google-sheets-fetch.py -Raw')
+Frei 'Datei pruefen' 'Bash' (B '[ -f 00_INDEX/scripts/lib/google-sheets-fetch.py ] && echo da')
+Frei 'Kommentarzeile' 'Bash' (B '# 00_INDEX/scripts/lib/google-sheets-fetch.py ansehen')
+Frei 'Name nur im Text' 'Bash' (B 'echo "siehe google-sheets-fetch.py; dort steht es"')
 Soll 'Connector lesen' 'mcp__1234abcd-0000-4000-8000-000000000000__search_threads' @{ query = 'x' } 'Fremde Systeme'
 $h = Hook 'Bash' (B $mail)
 Pruefe 'Mailversand verlangt Voice-Datei und Modul in einer Meldung' ((Nennt $h.grund $VOICE) -and (Nennt $h.grund (M 'Fremde Systeme'))) $h.grund
@@ -170,6 +184,8 @@ $h = Hook 'Bash' (B $mail) @($VOICE)
 Pruefe 'Mailversand mit Voice-Datei, ohne Modul: gesperrt' (Nennt $h.grund (M 'Fremde Systeme')) $h.grund
 $h = Hook 'Bash' (B $mail) @($VOICE, (M 'Fremde Systeme'))
 Pruefe 'Mailversand mit beiden: frei' ($h.grund -eq '') $h.grund
+$h = Hook 'Bash' (B ('python "C:/Users/vorname.nachname/OneDrive - Musterfirma AG/Dokumente/Projekte/Mein Leo/00_INDEX/scripts/lib/gmail-senden.py" --an a@example.org'))
+Pruefe 'Mailversand mit langem Pfad: gesperrt' (Nennt $h.grund (M 'Fremde Systeme')) $h.grund
 Frei 'Skript nur ansehen' 'Bash' (B 'grep -n suche 00_INDEX/scripts/lib/google-sheets-fetch.py')
 Frei 'Skript nur ansehen nach Trennzeichen' 'Bash' (B 'cd x; grep -n suche 00_INDEX/scripts/lib/google-sheets-fetch.py | head -5')
 Frei 'Skript nur ansehen mit Einzug' 'Bash' (B '  cat 00_INDEX/scripts/lib/google-sheets-fetch.py')
@@ -251,6 +267,15 @@ foreach ($f in @(
     @('PowerShell', "Get-Content '$git' | Select-String Regel", $false), @('Bash', "cd `$unbekannt && cat '$git'", $false))) {
     Plane ('gelesen' + $(if ($f[2]) { '' } else { ' nein' }) + ': ' + $f[1].Replace($R, '<repo>')) 'Bash' $c @() @((Z $f[0] (B $f[1]))) $(if ($f[2]) { $istFrei } else { $istGesperrt }) 'Git'
 }
+# Mehr als rund 30000 Zeichen zeigt das Werkzeug nur als Vorschau: Dann ist keine der Dateien ganz gelesen
+Lege (M 'Git') ('x' * 20000 + "`n"); Lege (M 'Dateien ablegen') ('x' * 20000 + "`n")
+foreach ($f in @(
+    @('cat einer Datei unter der Grenze', "cat `"$R/$(M 'Dateien ablegen')`"", $true), @('cat zweier Dateien ueber der Grenze', "cat `"$R/$(M 'Git')`" `"$R/$(M 'Dateien ablegen')`"", $false),
+    @('zwei cat in einem Befehl ueber der Grenze', "cat `"$R/$(M 'Dateien ablegen')`"; cat `"$R/$(M 'Git')`"", $false))) {
+    Plane $f[0] 'Write' @{ file_path = (P '30_Reise/Lang.md') } @() @((Z 'Bash' (B $f[1]))) $(if ($f[2]) { $istFrei } else { $istGesperrt }) 'Dateien ablegen'
+}
+Warte
+Lege (M 'Git'); Lege (M 'Dateien ablegen')
 # Ein gescheiterter Aufruf hat nichts gelesen, auch wenn sein Ergebnis erst nach einem Hook-Lauf im Verlauf steht
 function ZId([string]$name, $eingabe, [string]$id) { return ([ordered]@{ type = 'assistant'; isSidechain = $false; message = @{ content = @(@{ type = 'tool_use'; id = $id; name = $name; input = $eingabe }) } } | ConvertTo-Json -Compress -Depth 8) }
 function Erg([string]$id, [string]$text) { return ([ordered]@{ type = 'user'; isSidechain = $false; message = @{ content = @(@{ type = 'tool_result'; tool_use_id = $id; is_error = $true; content = $text }) } } | ConvertTo-Json -Compress -Depth 8) }
@@ -267,6 +292,12 @@ $h = Hook 'Read' @{ file_path = (P $git) } -tp $tp -sid $sid
 [IO.File]::AppendAllText($tp, ((Erg 'r1' 'File does not exist.') + "`n"), $utf8)
 $h = Hook 'Bash' $c -tp $tp -sid $sid
 Pruefe 'Fehlschlag erst nach dem eigenen Hook-Lauf im Verlauf' (Nennt $h.grund $git) $h.grund
+# Acht gleichzeitige Aufrufe eines Zugs: jeder urteilt richtig, und keiner ueberschreibt den Stand eines anderen
+$sid = [guid]::NewGuid().ToString('N'); $tp = Transkript @($START, '{"type":"assistant","isSidechain":false,"message":{"id":"msg_p","content":[{"type":"text","text":"weiter"}]}}')
+$pr = @(1..8 | ForEach-Object { Hook 'Bash' $c -tp $tp -sid $sid -NurBeginn })
+$zu = @($pr | ForEach-Object { Lies (Beende $_).aus } | Where-Object { Nennt $_ $git }).Count
+$sd = @(Get-ChildItem -LiteralPath $stand -Filter "$sid*"); $zahl = if ($sd.Count -eq 1) { [int]@(([IO.File]::ReadAllText($sd[0].FullName) | ConvertFrom-Json).sperren)[0].n } else { -1 }
+Pruefe 'acht gleichzeitige Aufrufe: alle gesperrt, alle gezaehlt, eine Zustandsdatei' ($zu -eq 8 -and $zahl -eq 8) "gesperrt $zu, gezaehlt $zahl, Dateien $($sd.Count)"
 $h = Hook 'Bash' $c @($git) @{} @($KOMPAKT)
 Pruefe 'nach einer Verdichtung wieder gesperrt' (Nennt $h.grund $git) $h.grund
 $h = Hook 'Bash' $c @() @{} @((Z 'Read' @{ file_path = (P $git) } -Seite))

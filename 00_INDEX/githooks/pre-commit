@@ -54,7 +54,9 @@ staged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM
 # Gefunden im Negativtest: Ein Fake-Schluessel in einer .ps1 ging durch, weil
 # der Hook hier bereits ausstieg, bevor der Scan je lief.
 allstaged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMRT 2>/dev/null)
-[ -z "$staged" ] && [ -z "$allstaged" ] && exit 0
+# Eine reine Loeschung steht in keiner der beiden Listen; bei der Grenze des Grundkontexts zaehlt sie (Block 4).
+gk_datei=$(git -c core.quotePath=false diff --cached --name-only --no-renames -- 00_INDEX/grundkontext-grenze.txt 2>/dev/null)
+[ -z "$staged" ] && [ -z "$allstaged" ] && [ -z "$gk_datei" ] && exit 0
 added=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=A -- '*.md' 2>/dev/null)
 today=$(date +%Y-%m-%d)
 
@@ -210,15 +212,22 @@ EOF2
 # laedt jede Session. Zusammen duerfen sie grenze_byte aus
 # 00_INDEX/grundkontext-grenze.txt nicht ueberschreiten. Gesperrt wird nur in einer
 # Claude-Session und nur, wenn der Commit sie weiter wachsen laesst; Obsidian und
-# geplante Laeufe bekommen einen Hinweis, damit nie ein Backup scheitert.
+# geplante Laeufe bekommen einen Hinweis, damit nie ein Backup scheitert. Die Zahl selbst erhoeht oder entfernt nur
+# der Besitzer: Aus einer Claude-Session ist jeder solche Commit gesperrt, sonst hoebe er sie in einem ersten Commit an
+# und wuechse im zweiten. Kommt die Datei erst dazu (Update auf 7.0), gilt die Startzahl, die er dabei gewaehlt hat.
 # Dieselben Dateien zaehlt health-check.ps1 (Kategorie Lean).
 gk_summe() { awk '{print $1}' | git cat-file --batch-check='%(objectsize)' | awk '{s += $1} END {print s + 0}'; }
 gk_wahl() { grep -E "$(printf '\t')(AGENTS\.md|CLAUDE\.md|MEIN-SYSTEM\.md|01_Basiskontext/[^/]+\.md)\$" | grep -v "$(printf '\t')01_Basiskontext/README\.md\$"; }
+gk_zahl() { git show "$1:00_INDEX/grundkontext-grenze.txt" 2>/dev/null | tr -d '\r' | sed -n 's/^grenze_byte=\([0-9][0-9]*\) *$/\1/p' | head -1; }
+if [ -n "$CLAUDECODE" ] && [ -n "$gk_datei" ]; then
+    gk_kopf=$(gk_zahl HEAD); gk_index=$(gk_zahl "")
+    if [ -n "$gk_kopf" ] && { [ -z "$gk_index" ] || [ "$gk_index" -gt "$gk_kopf" ]; }; then
+        errors="$errors
+  - 00_INDEX/grundkontext-grenze.txt: grenze_byte von $gk_kopf auf ${gk_index:-keine Zahl}. Erhoehen oder entfernen kann die Grenze nur der Besitzer, mit einem Commit in seinem eigenen Fenster. Nenn ihm Grund und Zahl und gib ihm den Befehl: git commit -m \"Grenze des Grundkontexts\" -- 00_INDEX/grundkontext-grenze.txt"
+    fi
+fi
 if printf '%s\n' "$allstaged" | grep -qE '^(AGENTS\.md|CLAUDE\.md|MEIN-SYSTEM\.md|01_Basiskontext/[^/]+\.md|00_INDEX/grundkontext-grenze\.txt)$'; then
-    gk_grenze=$(git show ":00_INDEX/grundkontext-grenze.txt" 2>/dev/null | tr -d '\r' | sed -n 's/^grenze_byte=\([0-9][0-9]*\) *$/\1/p' | head -1)
-    # In einer Claude-Session gilt die kleinere Zahl aus HEAD und Index: Sonst hoebe derselbe Commit die Grenze an, der sie reisst.
-    gk_kopf=$(git show "HEAD:00_INDEX/grundkontext-grenze.txt" 2>/dev/null | tr -d '\r' | sed -n 's/^grenze_byte=\([0-9][0-9]*\) *$/\1/p' | head -1)
-    if [ -n "$CLAUDECODE" ] && [ -n "$gk_kopf" ] && [ -n "$gk_grenze" ] && [ "$gk_kopf" -lt "$gk_grenze" ]; then gk_grenze=$gk_kopf; fi
+    gk_grenze=$(gk_zahl "")
     if [ -n "$gk_grenze" ]; then
         gk_neu=$(git -c core.quotePath=false ls-files -s 2>/dev/null | gk_wahl | awk '{print $2}' | gk_summe)
         gk_alt=$(git -c core.quotePath=false ls-tree -r HEAD 2>/dev/null | gk_wahl | awk '{print $3}' | gk_summe)

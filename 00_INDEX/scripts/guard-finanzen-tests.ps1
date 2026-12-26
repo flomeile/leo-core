@@ -215,6 +215,21 @@ PruefeAusgabe 'Read eigener Datei im Repo bleibt' (PostTool 'Read' @{ file_path 
 $inbox = & $imRepo '90_Inbox\mail.eml'
 PruefeAusgabe 'Read einer Mail in 90_Inbox ausgeblendet' (PostTool 'Read' @{ file_path = $inbox } @{ type = 'text'; file = @{ filePath = $inbox; content = $mailText; numLines = 4 } }) $true '482913'
 PruefeAusgabe 'Read im fremden Projekt: Mail ausgeblendet' (PostTool 'Read' @{ file_path = (Join-Path $fremdProjekt 'mail.md') } @{ type = 'text'; file = @{ filePath = (Join-Path $fremdProjekt 'mail.md'); content = $mailText; numLines = 4 } }) $true '482913' @{ CLAUDE_PROJECT_DIR = $fremdProjekt }
+# Seit 7.0: Der Verlauf des eigenen Repos ist keine Mail. Jeder Gegenfall kann eine enthalten und wird geschwaerzt.
+$verlauf = 'a1b2c3d Testfall ergaenzt: Ihr Sicherheitscode lautet 482913'
+$mailDiff = "diff --git a/90_Inbox/mail.md b/90_Inbox/mail.md`n+++ b/90_Inbox/mail.md`n+Ihr Sicherheitscode lautet 482913"
+function Verlauf([string]$befehl, [string]$cwd = $repo, [string]$aus = $verlauf, [string]$werkzeug = 'Bash') { $e = PostTool $werkzeug @{ command = $befehl } @{ stdout = $aus; stderr = '' }; $e['cwd'] = $cwd; return $e }
+PruefeAusgabe 'git log im eigenen Repo bleibt' (Verlauf 'git log --oneline v6.6..v6.7') $false
+PruefeAusgabe 'git show und git diff verkettet, mit head: bleibt' (Verlauf 'git --no-pager show HEAD 2>/dev/null | head -40; git diff "HEAD~1" && git log -3') $false
+PruefeAusgabe 'git -C auf das eigene Repo bleibt' (Verlauf ('git -C "' + $repo + '" log --format="%h | %s"') $repo $verlauf 'PowerShell') $false
+PruefeAusgabe 'git log neben einem anderen Befehl ausgeblendet' (Verlauf 'git log -3; cat mail.txt') $true '482913'
+PruefeAusgabe 'git log in ein anderes Programm ausgeblendet' (Verlauf 'git log -3 | xargs cat') $true '482913'
+PruefeAusgabe 'git log in einem fremden Projekt ausgeblendet' (Verlauf 'git log -3' $fremdProjekt) $true '482913'
+PruefeAusgabe 'git -C auf ein fremdes Repo ausgeblendet' (Verlauf ('git -C "' + $fremdProjekt + '" log -3')) $true '482913'
+PruefeAusgabe 'git show einer Mail aus 90_Inbox ausgeblendet' (Verlauf 'git show HEAD:90_Inbox/mail.md') $true '482913'
+PruefeAusgabe 'git log -p mit einer Mail aus 90_Inbox ausgeblendet' (Verlauf 'git log -p -1' $repo $mailDiff) $true '482913'
+PruefeAusgabe 'git diff --no-index ausgeblendet' (Verlauf 'git diff --no-index /dev/null mail.txt') $true '482913'
+PruefeAusgabe 'git log mit eingesetztem Befehl ausgeblendet' (Verlauf 'git log --grep="$(cat mail.txt)"') $true '482913'
 PruefeAusgabe 'MCP: Mail-Thread mit Code ausgeblendet' (PostTool 'mcp__abc__get_thread' @{ thread_id = '1' } @(@{ type = 'text'; text = ('482913 is your verification code') })) $true '482913'
 PruefeAusgabe 'Browser: Webmail mit Code ausgeblendet' (PostTool 'mcp__claude-in-chrome__get_page_text' @{ } @{ text = 'Posteingang: Your sign-in code is 773311' }) $true '773311'
 

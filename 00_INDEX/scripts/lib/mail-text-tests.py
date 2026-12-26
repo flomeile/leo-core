@@ -47,6 +47,13 @@ pruefe("Zeilenumbruch und Tabulator bleiben", ohne_unsichtbare_zeichen("a\tb\r\n
 pruefe("Linkziele entschlüsselt", link_ziele('<a href="https://x.example/?a=1&amp;b=2">x</a>') == ["https://x.example/?a=1&b=2"],
        link_ziele('<a href="https://x.example/?a=1&amp;b=2">x</a>'))
 
+# Jedes Fenster des Kerns: Ohne diese Zeile führt tkinter .Tk.py und .Tk.tcl aus HOME oder dem Arbeitsordner aus. Nur gelesen, nicht geladen.
+fenster = []
+for datei in pathlib.Path(__file__).resolve().parent.parent.rglob("*.py"):
+    zeilen = datei.read_text(encoding="utf-8").splitlines()
+    fenster += [(datei.name, i + 1, i > 0 and zeilen[i - 1].strip().startswith("tk.Tk.readprofile = lambda *_: None"))
+                for i, z in enumerate(zeilen) if z.strip().endswith("= tk.Tk()")]
+pruefe("vor jedem Fenster ist das Tk-Profil abgeschaltet", fenster and all(gut for _, _, gut in fenster), fenster)
 for f in fehler:
     print("FAIL " + f)
 print("mail-text: %d bestanden, %d durchgefallen" % (zahl - len(fehler), len(fehler)))

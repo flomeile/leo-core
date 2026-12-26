@@ -23,7 +23,8 @@
 #     auf eine Datei ueber 100 KB zaehlt nicht (das Lesewerkzeug lehnt ihn ab). Voll erst, wenn alle Zeilen gelesen sind.
 #   - Shell-Befehl: nur echte Lesebefehle. cat, type, Get-Content ohne Begrenzung und ohne Pipe dahinter = voll; head,
 #     tail, sed -n, awk, less, more, Get-Content mit -TotalCount/-Head/-Tail oder ein Lesebefehl mit Pipe = teilweise;
-#     alles andere (git, grep, wc, diff, sed -i, Zuweisung, Umleitung in eine Datei) = kein Lesen.
+#     alles andere (git, grep, wc, diff, sed -i, Zuweisung, Umleitung in eine Datei) = kein Lesen. Geben die Dateien
+#     eines Befehls zusammen mehr aus, als das Werkzeug zeigt (rund 30000 Zeichen), zaehlt keine davon als ganz gelesen.
 #   - Was CLAUDE.md mit @ importiert, steht in jeder Session im Kontext und gilt immer als gelesen.
 #   - Nach einer Verdichtung des Verlaufs (compact_boundary) gilt nur noch das Importierte als gelesen.
 #   - Lesungen in Subagenten zaehlen fuer die Hauptsession nicht. Handlungen eines Subagenten (Eingabe mit agent_id)
@@ -68,6 +69,7 @@ $maxNeu = 64MB      # mehr neue Transkriptzeilen liest die Sperre nicht; Session
 $maxGanz = 100KB    # Read ohne offset und limit auf groessere Dateien lehnt das Lesewerkzeug ab
 $volleVerben = @('cat', 'type', 'get-content', 'gc')
 $teilVerben = @('head', 'tail', 'sed', 'awk', 'less', 'more')
+$maxAusgabe = 29000 # laengere Ausgaben eines Shell-Befehls zeigt Claude Code nur als kurze Vorschau
 $maxSperren = 4     # in so vielen Zuegen sperrt dieselbe Regel ohne erkanntes Lesen, danach greift der Notausgang
 $maxJeZug = 12      # gleichzeitige Aufrufe eines Zugs zaehlen als eine Sperre, hoechstens so viele
 $istWindows = [IO.Path]::DirectorySeparatorChar -eq [char]92
@@ -342,10 +344,13 @@ function Add-Lesung($name, $eingabe, $stand, $k, [string]$id = '') {
         $e = Get-Eintrag $stand $rel
         $e.bereiche = @($e.bereiche) + @($bereich)
     } elseif ($name -eq 'Bash' -or $name -eq 'PowerShell') {
-        foreach ($l in (Get-ShellLesungen ([string]$eingabe.command) $name $k)) {
+        $les = @(Get-ShellLesungen ([string]$eingabe.command) $name $k)
+        $summe = 0
+        foreach ($l in $les) { $datei = Get-Echt $l.rel; if ($datei) { $summe += (Get-Item -LiteralPath $datei).Length } }
+        foreach ($l in $les) {
             Add-Offen $stand $id $l.rel ''
             $e = Get-Eintrag $stand $l.rel
-            if ($l.art -eq 'voll') { $e.voll = $true } else { $e.teil = $true }
+            if ($l.art -eq 'voll' -and $summe -le $maxAusgabe) { $e.voll = $true } else { $e.teil = $true }
         }
     }
 }
@@ -432,9 +437,13 @@ function Get-Teilbefehle([string]$cmd) {
     foreach ($z in @('"', "'")) {
         if ((($letzter.Length - $letzter.Replace($z, '').Length) % 2) -eq 1) { $t += @($cmd -split '&&|\|\||[;|\n]'); break }
     }
-    # Bloecke und Klammern: foreach (...) { git ... }, $(git ...), ( cd x && git ... ). Texte in Anfuehrungszeichen zaehlen nicht.
-    $ohne = [regex]::Replace($cmd, '"[^"]*"|''[^'']*''', '"Q"')
+    # Bloecke und Klammern: foreach (...) { git ... }, $(git ...), ( cd x && git ... ). Ein Text in Anfuehrungszeichen, der selbst
+    # ein Trennzeichen enthaelt, zaehlt nicht; ein Pfad in Anfuehrungszeichen bleibt stehen, sonst faellt der Start durch.
+    $ohne = [regex]::Replace($cmd, '"[^"]*"|''[^'']*''', { param($m) if ($m.Value -match '[;|&\n{}()]') { '"Q"' } else { $m.Value } })
     $t += @($ohne -split '&&|\|\||[;|\n{}()]')
+    # Befehlsersetzung in Anfuehrungszeichen: echo "$(git push)"
+    $st = @($cmd -split '\$\(')
+    if ($st.Count -gt 1) { foreach ($x in $st[1..($st.Count - 1)]) { $t += @(($x -split '\)')[0] -split '&&|\|\||[;|\n]') } }
     # Eine Shell in der Shell: bash -c "...", pwsh -Command "...", cmd /c "..."
     if ($cmd -match '(?i)(?:^|[\s;&|/\\])(?:bash|sh|pwsh|powershell|cmd)(?:\.exe)?["'']?\s[^|;]*?(?:-l?c|-command|/c)\s') {
         foreach ($m in [regex]::Matches($cmd, '"([^"]*)"|''([^'']*)''')) { $t += @(($m.Groups[1].Value + $m.Groups[2].Value) -split '&&|\|\||[;|\n{}()]') }
@@ -560,9 +569,10 @@ function Save-Stand($stand, [string]$pfad) {
                     sperren = @(foreach ($key in $stand.sperren.Keys) { $gz = $stand.sperrZug[$key]; [ordered]@{ regel = $key; anzahl = [int]$stand.sperren[$key]; zug = $(if ($gz) { [string]$gz.zug } else { '' }); n = $(if ($gz) { [int]$gz.n } else { 0 }) } }); verlauf = [bool]$stand.verlauf; zug = [string]$stand.zug
                     offen = @(foreach ($x in @($stand.offen)) { if ($x) { [ordered]@{ id = [string]$x.id; rel = [string]$x.rel; bereich = [string]$x.bereich; voll = [bool]$x.voll; teil = [bool]$x.teil } } }) }
     # Erst daneben schreiben, dann ersetzen: Parallele Aufrufe derselben Session laesen sonst eine halbe Datei
-    $neu = $pfad + '.' + $PID
+    $neu = $pfad + '.' + $PID + '.neu'
     [IO.File]::WriteAllText($neu, ($o | ConvertTo-Json -Compress -Depth 6), (New-Object Text.UTF8Encoding($false)))
-    try { Move-Item -LiteralPath $neu -Destination $pfad -Force } catch { Remove-Item -LiteralPath $neu -Force -ErrorAction SilentlyContinue }
+    try { if (Test-Path -LiteralPath $pfad) { [IO.File]::Replace($neu, $pfad, [NullString]::Value) } else { [IO.File]::Move($neu, $pfad) } }
+    catch { Remove-Item -LiteralPath $neu -Force -ErrorAction SilentlyContinue }
 }
 
 function Read-Stand([string]$pfad) {
@@ -712,7 +722,7 @@ try {
     }
     $subagent = [bool]($ein.agent_id)
 
-    if (-not (Test-Path -LiteralPath $StandDir)) { New-Item -ItemType Directory -Path $StandDir | Out-Null }
+    [void][IO.Directory]::CreateDirectory($StandDir)
     # Eigener Stand je Kopie der Sperre: Im Repo laufen der Eintrag des Projekts und der des Profils nebeneinander
     $sha = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($PSScriptRoot + '|' + $Repo))
     $standPfad = Join-Path $StandDir (($sid -replace '[^A-Za-z0-9-]', '') + '-' + [BitConverter]::ToString($sha, 0, 4).Replace('-', '').ToLowerInvariant() + '.json')
@@ -720,6 +730,9 @@ try {
         $grenze = (Get-Date).AddDays(-14)
         Get-ChildItem -LiteralPath $StandDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $grenze } | Remove-Item -Force -ErrorAction SilentlyContinue
     }
+    # Gleichzeitige Aufrufe einer Session teilen sich die Zustandsdatei; ein Mutex reiht sie, sonst geht ein Stand verloren
+    $reihe = New-Object System.Threading.Mutex($false, ('Local\leo-pflicht-' + [IO.Path]::GetFileNameWithoutExtension($standPfad)))
+    try { if (-not $reihe.WaitOne(8000)) { throw 'Zustand der Session ist seit acht Sekunden belegt' } } catch [System.Threading.AbandonedMutexException] { }
     $stand = Read-Stand $standPfad
 
     # Neue Transkriptzeilen seit dem letzten Lesestand, nur bis zum letzten vollstaendigen Zeilenende
@@ -764,6 +777,7 @@ try {
         $sperre = @($sperre | Where-Object { -not $_.notausgang })
     }
     Save-Stand $stand $standPfad
+    $reihe.ReleaseMutex()
 
     if ($urteile.Count -gt 0) {
         $kopflos = ($env:LEO_KOPFLOS -eq '1')

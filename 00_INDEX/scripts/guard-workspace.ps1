@@ -365,7 +365,9 @@ if ($tool -in @("Bash", "PowerShell")) {
         # sed ohne -i schreibt mit w, uniq in sein zweites Argument, less mit -o und -O in eine Datei.
         '\bsed\b[^\r\n]*(?:(?<![A-Za-z\\])[gpiImMe0-9]*w\s+|[0-9$]w)(?:/|~|[A-Za-z]:[\\/])','\bless\b[^|;&\r\n]*\s-[a-zA-Z]*o',
         '\buniq\b(?:\s+(?>-[fsw]\s+\d+|-\S+))*(?:\s+(?![-<>\d]*[<>])(?!-)(?:"[^"]*"|''[^'']*''|[^\s;|&<>"'']+)){2}',
-        '\bmklink\b','\bln\s+-','\binstall\s+-','\bdd\s+[^|;&\r\n]*\bof=','\brsync\b','\btruncate\b'
+        '\bmklink\b','\bln\s+-','\binstall\s+-','\bdd\s+[^|;&\r\n]*\bof=','\brsync\b','\btruncate\b',
+        # Seit 7.0: git schreibt auch aus Lesebefehlen in eine Datei (git log --output=ziel, git archive -o ziel).
+        '\bgit(?:\.exe)?\b[^|;&\r\n]*\s--out(?!put-indicator)','\bgit(?:\.exe)?\b[^|;&\r\n]*\s(?:archive|format-patch)\b[^|;&\r\n]*\s-o'
     )
 
     # Dauerhafte Ausfuehrung ausserhalb der Session (seit 6.7): Ein geplanter Task, ein Dienst oder ein Autostart laeuft
@@ -389,7 +391,8 @@ if ($tool -in @("Bash", "PowerShell")) {
     $isWrite = $false
     foreach ($v in $writeVerbs) { if ($cmd -match $v) { $isWrite = $true; break } }
     # Kurze Befehlswoerter (seit 6.7) zaehlen nur an Befehlsstelle und ausserhalb von Zitaten: "grep 'a\|copy b'" ist Lesen.
-    $kurzRx = '(?im)(?:^|[;&|({]|\bcmd(?:\.exe)?\s+/c)\s*"?(?:copy|move|ren|rename|rd|md|ri|rni|mi|ni|cpi|ac|clc|sc|sp|(?:[^\s;&|()'']*/)?(?:ln|ditto))\s(?!\s*[-+*/]?=\s)'
+    # Seit 7.0 auch hinter einer Zuweisung ($x = ni ziel), dazu install und sort mit -o (sort -Bottom liest nur).
+    $kurzRx = '(?im)(?:^|[;&|({]|\bcmd(?:\.exe)?\s+/c|\$[\w:.\[\]]+\s*\+?=)\s*"?(?:copy|move|ren|rename|rd|md|ri|rni|mi|ni|cpi|ac|clc|sc|sp|(?:[^\s;&|()'']*/)?(?:ln|ditto|install|sort(?:\.exe)?(?=[^|;&\r\n]*\s(?:-(?!bottom)[bcdfghimnrsuvz]*o|--o|/o(?:utput)?\s))))\s(?!\s*[-+*/]?=\s)'
     if (-not $isWrite) { foreach ($t in (@($ohneZitat) + $verschachtelt)) { if ($t -match $kurzRx) { $isWrite = $true; break } } }
 
     # Einfache Umleitung der Standardausgabe in eine Datei (seit 4.8): "printf x > ziel"
@@ -398,8 +401,9 @@ if ($tool -in @("Bash", "PowerShell")) {
     # (->, =>, >=) und ein > in einer zitierten Zeichenkette ("printf 'a > b'"). Die
     # erste Fassung zaehlte jedes > und sperrte damit jedes lesende Kommando mit
     # 2>/dev/null und einem Pfad ausserhalb; das traefe fast jede Sitzung.
-    # Seit 4.11 gilt das Wegwerfen auch zitiert (>"/dev/null").
-    $umleitungRx = '(?<![>&=*-])(?<![02-9])>(?![>&=])\s*(?![''"]?/dev/null\b|\$null\b)("([^"\r\n]+)"|''([^''\r\n]+)''|([^\s"'';|&)<>]+))'
+    # Seit 4.11 gilt das Wegwerfen auch zitiert (>"/dev/null"). Seit 7.0 zaehlen >| (Bash, auch bei gesetztem noclobber) und
+    # die Umleitung aller Ausgaben zusammen: &> in Bash, *> in PowerShell.
+    $umleitungRx = '(?:(?<![>&=*-])(?<![02-9])|(?<=(?:^|[^>&])&)|(?<=(?:^|\s)\*))>\|?(?![>&=|])\s*(?![''"]?/dev/null\b|\$null\b)("([^"\r\n]+)"|''([^''\r\n]+)''|([^\s"'';|&)<>]+))'
     function Get-Umleitungsziele([string]$text) {
         $zitate = [regex]::Matches($text, $quotedPattern)
         foreach ($m in [regex]::Matches($text, $umleitungRx)) {
@@ -471,7 +475,8 @@ if ($tool -in @("Bash", "PowerShell")) {
     $nurLesenRx = '^\s*(?:cat|head|tail|wc|diff|cmp|stat|ls|dir|grep|egrep|rg|findstr|jq|cut|tr|uniq(?=(?:\s+-[cdiu]+)*\s*$)|sha256sum|md5sum|test|type|sed\s+-n\s+(?:''(?:[0-9$]+|/[^/\\"'']*/)(?:,(?:[0-9$]+|/[^/\\"'']*/))?p''|"[0-9,]+p"|[0-9,]+p)(?=\s)(?!.*\s-)|git\s+(?:-C\s+(?:"[^"]*"|''[^'']*''|\S+)\s+)?(?:log|show|diff|status|blame|grep|ls-files|rev-parse|branch\s+-vv(?=\s*$))|Get-Content|gc|Get-ChildItem|gci|Get-Item|Test-Path|Select-String|sls|Select-Object|Measure-Object|Sort-Object|Format-Table|Format-List|Out-String|Get-FileHash|Compare-Object)(?:\.exe)?(?=\s|$)'
     # Endet eine Zeile auf \ oder `, gilt die Ausnahme fuer den ganzen Befehl nicht: Ob das Zeichen fortsetzt ("cp -r \" und
     # darunter "test D:/ziel") oder nicht ("dir Ordner\" und darunter ein Copy-Item), haengt von der Shell und vom Ort ab.
-    if ($cmdN -notmatch '\\["'']' -and $cmdN -notmatch '[\\`][ \t]*[\r\n]' -and [regex]::Replace($cmdN, $zitatRx, '') -notmatch '["'']') {
+    $klar = ($cmdN -notmatch '\\["'']' -and $cmdN -notmatch '[\\`][ \t]*[\r\n]' -and [regex]::Replace($cmdN, $zitatRx, '') -notmatch '["'']')
+    if ($klar) {
         $cmdN = [regex]::Replace($cmdN, '(?:"[^"\r\n]*"|''[^''\r\n]*''|[^"'';&\r\n])+', {
             param($m)
             $teil = $m.Value
@@ -479,6 +484,47 @@ if ($tool -in @("Bash", "PowerShell")) {
             if ([regex]::Replace($teil, $zitatRx, ' ') -match '\(') { return $teil }
             foreach ($glied in [regex]::Matches($teil, '(?:"[^"\r\n]*"|''[^''\r\n]*''|[^"''|])+')) { if ($glied.Value -notmatch $nurLesenRx) { return $teil } }
             return ' '
+        })
+    }
+    # Beim Kopieren wird nur das Ziel geschrieben (seit 7.0): "cp <fremd>/a.md 90_Inbox/a.md" war gesperrt, obwohl draussen
+    # nichts entsteht. Ob die Quelle gelesen werden darf, prueft guard-read.ps1. Die Quellen fallen nur aus der Pfadsuche,
+    # wenn Schalter und Ziel eindeutig zu lesen sind (Get-Kopierziel); sonst bleibt der Befehl stehen und wird ganz geprueft.
+    # Verschieben gehoert nicht dazu, weil es die Quelle veraendert, Verknuepfen (cp -s, cp -l) auch nicht. Hat das Einsetzen
+    # von ~ oder $HOME ein Leerzeichen in den Befehl gebracht ("C:/Users/Max Muster"), ist das Ziel nicht mehr eindeutig.
+    function Get-Kopierziel([string]$rest, [bool]$gnu) {
+        $rest = [regex]::Replace($rest, '\s\d?>(?:&\d|\s*(?:/dev/null|\$null)(?=\s|$))', ' ')
+        if ($rest -match '[<>`{}()]|\\\s') { return '' }
+        $tokenRx = '(?:"[^"]*"|''[^'']*''|[^\s"'',])+(?:\s*,\s*(?:"[^"]*"|''[^'']*''|[^\s"'',])+)*'
+        if ([regex]::Replace($rest, $tokenRx, '').Trim()) { return '' }
+        $frei = @(); $quelle = $false; $ziel = ''
+        $worte = @([regex]::Matches($rest, $tokenRx) | ForEach-Object { $_.Value })
+        for ($i = 0; $i -lt $worte.Count; $i++) {
+            $w = $worte[$i]
+            if ($w -match '^["'']?[-\u2013\u2014\u2015]|^[#@]') {
+                if ($gnu) { if ($w -cnotmatch '^(?:-[abdfHiLnPpRruvx]+|--(?:archive|force|recursive|verbose|interactive|no-clobber|update|preserve(?:=[a-z,]+)?|parents))$') { return '' } }
+                elseif ($w -match '^-(?:Recurse|r|Force|PassThru|Container|Verbose)$') { }
+                elseif ($w -match '^-(?:Path|LiteralPath)$' -and -not $quelle) { $quelle = $true; $i++ }
+                elseif ($w -match '^-Destination$' -and -not $ziel) { $i++; if ($i -lt $worte.Count) { $ziel = $worte[$i] } }
+                elseif ($w -match '^-(?:ErrorAction|EA|Filter|Include|Exclude)$') { $i++ }
+                else { return '' }
+            } else { $frei += $w }
+        }
+        if ($gnu) { if ($frei.Count -lt 2) { return '' }; $ziel = $frei[-1] }
+        else {
+            if ($frei.Count -ne (2 - [int]$quelle - [int][bool]$ziel)) { return '' }
+            if (-not $ziel) { $ziel = $frei[-1] }
+            if ($ziel -match ',') { return '' }
+        }
+        if ($ziel -match '\$|^["'']?[-\u2013\u2014\u2015@]') { return '' }
+        return $ziel
+    }
+    if ($klar -and [regex]::Matches($cmdO, '\s').Count -eq [regex]::Matches((Expand-BekannteVariablen $cmdO), '\s').Count) {
+        $cmdN = [regex]::Replace($cmdN, '(?im)((?:^|[;&|({])[ \t]*)(cp|copy|cpi|Copy-Item)((?=[ \t])(?:>&\d|"[^"\r\n]*"|''[^''\r\n]*''|[^"'';&|(){}\r\n])*)(?=$|[;&|)}\r\n])', {
+            param($m)
+            $gnu = ($tool -eq 'Bash' -and $m.Groups[2].Value -ceq 'cp')
+            $ziel = Get-Kopierziel $m.Groups[3].Value $gnu
+            if (-not $ziel) { return $m.Value }
+            return $m.Groups[1].Value + $m.Groups[2].Value + ' ' + $ziel + ' '
         })
     }
 
@@ -539,7 +585,7 @@ if ($tool -in @("Bash", "PowerShell")) {
     # Erzeuger werden geprueft (Chrome-Export, Umleitungen), nicht jeder Pfad im
     # Kommando. Sonst blockiert die Sperre auch das sanktionierte Aufraeumen, etwa
     # Move-Item eines gestrandeten PDFs AUS dem Themenordner in den Artefakte-Ordner.
-    foreach ($m in [regex]::Matches($cmdN, '(?:--print-to-pdf=|--screenshot=|>{1,2}\s*)"?([^"\r\n;|]+?)"?(?=\s|$)')) {
+    foreach ($m in [regex]::Matches($cmdN, '(?:--print-to-pdf=|--screenshot=|>{1,2}\|?\s*)"?([^"\r\n;|]+?)"?(?=\s|$)')) {
         $ziel = $m.Groups[1].Value.Trim()
         if (Test-ArtefaktVerbot $ziel) {
             Write-Decision "deny" "Schreibendes Kommando, blockiertes Ausgabeziel: $ziel. $artefaktGrund"

@@ -2160,7 +2160,7 @@ if (-not $grenzeZeile.Count) {
     $geladen = 0
     foreach ($f in $kontextDateien) { if (Test-Path -LiteralPath $f) { $geladen += [Text.Encoding]::UTF8.GetByteCount([IO.File]::ReadAllText($f).Replace("`r`n", "`n")) } }
     if ($geladen -gt $grenzeByte) {
-        Add-Check "WARN" $cat "Grundkontext jeder Session $geladen Byte, ueber der festen Grenze von $grenzeByte. Das System arbeitet weiter, neues Wachstum haelt der Commit in einer Claude-Session an. Was nur eine bestimmte Handlung regelt, aus MEIN-SYSTEM.md in die lokale AGENTS.md oder einen eigenen Skill verschieben, nichts streichen. Die Grenze in 00_INDEX\grundkontext-grenze.txt erhoeht nur der Besitzer."
+        Add-Check "WARN" $cat "Grundkontext jeder Session $geladen Byte, ueber der festen Grenze von $grenzeByte. Das System arbeitet weiter, neues Wachstum haelt der Commit in einer Claude-Session an. Was nur eine bestimmte Handlung regelt, aus MEIN-SYSTEM.md in die lokale AGENTS.md oder einen eigenen Skill verschieben, nichts streichen. Die Grenze in 00_INDEX\grundkontext-grenze.txt erhoeht nur der Besitzer, in seinem eigenen Fenster; beim Update auf 7.0 gilt Skill leo-mechanik-update, Schritt 5c, Punkt 6."
     } else {
         Add-Check "OK" $cat "Grundkontext jeder Session $geladen Byte, feste Grenze $grenzeByte."
     }

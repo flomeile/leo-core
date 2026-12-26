@@ -332,6 +332,10 @@ $neuFaelle = @(
 )
 # Seit 6.7 (Mac-Durchsicht): Befehle, wie man sie auf macOS schreibt. 172, 176 bis 178 und 181 bis 183 belegen Fehler nur
 # auf macOS und Linux; unter Windows sind sie immer gruen. $fremdG ist der fremde Ordner so, wie Git Bash ihn schreibt.
+# Ein Benutzerordner mit und einer ohne Leerzeichen, nur fuer die Umgebung des geprueften Aufrufs.
+$profilName = if ($isWindowsHost) { 'USERPROFILE' } else { 'HOME' }
+$profilMitLuecke = @{ $profilName = (Join-Path $fremd 'Max Muster') }
+$profilOhneLuecke = @{ $profilName = (Join-Path $fremd 'max') }
 $fremdG = if ($isWindowsHost) { '/c/Fremd' } else { $fremd }
 $fremdE = $fremdS -replace '/', '\/'
 $neuFaelle += @(
@@ -427,6 +431,55 @@ $neuFaelle += @(
     @{ n = "260 Kommentar mit Backtick am Ende"; erw = "DENY"; tool = "PowerShell"; cmd = "Get-Content a.md # x ```r`nCopy-Item a.md '$fremdS/x.md'" }
     @{ n = "261 Kommentar mit \ am Ende"; erw = "DENY"; tool = "Bash"; cmd = "cat a.md # x \`ncp a.md $fremdS/x.md" }
     @{ n = "262 doppelter Rueckstrich am Ende"; erw = "DENY"; tool = "Bash"; cmd = "ls 20_Test\\`ncp a.md $fremdS/x.md" }
+    # Seit 7.0: Schreibwege, die die Liste nicht kannte, und je ein Gegenfall, der nur liest oder innen schreibt.
+    @{ n = "263 sort -o";                   erw = "DENY"; tool = "Bash"; cmd = "sort -o $fremdS/x.txt README.md" }
+    @{ n = "264 sort -uo, Ziel zitiert";    erw = "DENY"; tool = "Bash"; cmd = "sort README.md -uo '$fremdS/x.txt'" }
+    @{ n = "265 sort --output";             erw = "DENY"; tool = "Bash"; cmd = "cat README.md | sort --output=$fremdS/x.txt" }
+    @{ n = "266 sort liest Fremdes";        erw = "PASS"; tool = "Bash"; cmd = "sort -k2 -n $fremdS/a.txt" }
+    @{ n = "267 sort -Bottom liest";        erw = "PASS"; tool = "PowerShell"; cmd = "Get-ChildItem '$fremdS' | sort -Bottom 3" }
+    @{ n = "268 install";                   erw = "DENY"; tool = "Bash"; cmd = "install a.md $fremdS/x.md" }
+    @{ n = "269 Wort install im Suchtext";  erw = "PASS"; tool = "Bash"; cmd = "grep 'pip install x' $fremdS/a.txt" }
+    @{ n = "270 ni nach Zuweisung";         erw = "DENY"; tool = "PowerShell"; cmd = "`$x = ni '$fremdS/x.md'" }
+    @{ n = "271 ni nach typisierter Zuweisung"; erw = "DENY"; tool = "PowerShell"; cmd = "[object]`$x= ni $fremdS/x.md" }
+    @{ n = "272 ni im Repo nach Zuweisung"; erw = "PASS"; tool = "PowerShell"; cmd = "`$x = ni 90_Inbox/a.md" }
+    @{ n = "273 git log --output=";         erw = "DENY"; tool = "Bash"; cmd = "git log --output=$fremdS/x.txt" }
+    @{ n = "274 git diff --output mit Leerzeichen"; erw = "DENY"; tool = "Bash"; cmd = "git diff --output '$fremdS/x.txt'" }
+    @{ n = "275 git --outpu abgekuerzt";    erw = "DENY"; tool = "Bash"; cmd = "git show --outpu=$fremdS/x.txt" }
+    @{ n = "276 git archive -o";            erw = "DENY"; tool = "Bash"; cmd = "git archive -o $fremdS/x.zip HEAD" }
+    @{ n = "277 git log anderes Repo mit Zeichen"; erw = "PASS"; tool = "Bash"; cmd = "git -C $fremdS/repo diff --output-indicator-new=x" }
+    @{ n = "278 &> nach aussen";            erw = "DENY"; tool = "Bash"; cmd = "ls &> $fremdS/x.txt" }
+    @{ n = "279 &> ohne Leerzeichen";       erw = "DENY"; tool = "Bash"; cmd = "ls &>'$fremdS/x.txt'" }
+    @{ n = "280 >| nach aussen";            erw = "DENY"; tool = "Bash"; cmd = "ls >| $fremdS/x.txt" }
+    @{ n = "281 *> nach aussen";            erw = "DENY"; tool = "PowerShell"; cmd = "Get-Date *> '$fremdS/x.txt'" }
+    @{ n = "282 &> verworfen, fremd gelesen"; erw = "PASS"; tool = "Bash"; cmd = "ls $fremdS &>/dev/null" }
+    @{ n = "283 &> und >| ins Repo";        erw = "PASS"; tool = "Bash"; cmd = "ls $fremdS &> 90_Inbox/a.txt; ls $fremdS >| 90_Inbox/b.txt" }
+    @{ n = "284 *>&1 und *>`$null";         erw = "PASS"; tool = "PowerShell"; cmd = "Get-ChildItem '$fremdS' *>&1; Get-ChildItem '$fremdS' *>`$null" }
+    # Seit 7.0: Kopieren von aussen ins Repo ist frei (das Lesen der Quelle prueft guard-read.ps1).
+    @{ n = "285 cp von aussen ins Repo";    erw = "PASS"; tool = "Bash"; cmd = "cp -r '$fremdS/a b' $fremdS/c.md 90_Inbox/ 2>/dev/null" }
+    @{ n = "286 cp von aussen, Ziel absolut"; erw = "PASS"; tool = "Bash"; cmd = "mkdir -p 90_Inbox/n && cp $fremdS/a.md '$repo/90_Inbox/n/a.md' 2>&1" }
+    @{ n = "287 Copy-Item von aussen";      erw = "PASS"; tool = "PowerShell"; cmd = "if (Test-Path a) { Copy-Item '$fremdS/a.md' '90_Inbox/a.md' -Force }" }
+    @{ n = "288 Copy-Item, benannt und gedreht"; erw = "PASS"; tool = "PowerShell"; cmd = "Copy-Item -Destination 90_Inbox -LiteralPath '$fremdS/a.md', '$fremdS/b.md' -ErrorAction Stop" }
+    @{ n = "289 cp von aussen nach aussen"; erw = "DENY"; tool = "Bash"; cmd = "cp $fremdS/a.md $fremdS/b.md" }
+    @{ n = "290 cp -t nach aussen";         erw = "DENY"; tool = "Bash"; cmd = "cp -t $fremdS a.md b.md" }
+    @{ n = "291 cp -rt gebuendelt";         erw = "DENY"; tool = "Bash"; cmd = "cp -rt $fremdS a.md b.md" }
+    @{ n = "292 cp --target-directory";     erw = "DENY"; tool = "Bash"; cmd = "cp --target-directory=$fremdS a.md b.md" }
+    @{ n = "293 cp mit Kommentar dahinter"; erw = "DENY"; tool = "Bash"; cmd = "cp a.md $fremdS/x.md # nach 90_Inbox" }
+    @{ n = "294 cp, Ziel mit \ Leerzeichen"; erw = "DENY"; tool = "Bash"; cmd = "cp a.md $fremdS/x\ y" }
+    @{ n = "295 cp, Ziel unbekannte Variable"; erw = "DENY"; tool = "Bash"; cmd = "cp $fremdS/a.md `$ziel" }
+    @{ n = "296 cp, dann rm der Quelle";    erw = "DENY"; tool = "Bash"; cmd = "cp $fremdS/a.md 90_Inbox/a.md && rm $fremdS/a.md" }
+    @{ n = "297 mv von aussen";             erw = "DENY"; tool = "Bash"; cmd = "mv $fremdS/a.md 90_Inbox/a.md" }
+    @{ n = "298 cp -s verknuepft";          erw = "DENY"; tool = "Bash"; cmd = "cp -s $fremdS/a.md 90_Inbox/a.md" }
+    @{ n = "299 Copy-Item, Ziel zuerst";    erw = "DENY"; tool = "PowerShell"; cmd = "Copy-Item -Destination '$fremdS/x.md' -Path a.md" }
+    @{ n = "300 Copy-Item, Ziel abgekuerzt"; erw = "DENY"; tool = "PowerShell"; cmd = "cp a.md -Dest '$fremdS/x.md'" }
+    @{ n = "301 cp mit .. hinaus";          erw = "DENY"; tool = "Bash"; cmd = "cp $fremdS/a.md ../../../../../../../../x.md" }
+    @{ n = "302 xargs cp";                  erw = "DENY"; tool = "Bash"; cmd = "ls | xargs cp -t $fremdS" }
+    @{ n = "303 cp in der Shell-Zeichenkette"; erw = "DENY"; tool = "Bash"; cmd = "sh -c 'cp a.md $fremdS/x.md'" }
+    @{ n = "304 cp ~, Leerzeichen im Profil"; erw = "DENY"; tool = "Bash"; cmd = "cp a.md ~/x.md"; umg = $profilMitLuecke }
+    @{ n = "305 cp aus ~ ins Repo";         erw = "PASS"; tool = "Bash"; cmd = "cp ~/Downloads/a.pdf 90_Inbox/"; umg = $profilOhneLuecke }
+    @{ n = "306 Copy-Item mit Splatting";   erw = "DENY"; tool = "PowerShell"; cmd = "Copy-Item '$fremdS/x.md' @p" }
+    # PowerShell nimmt auch den Halbgeviertstrich als Zeichen fuer einen Parameter.
+    @{ n = "307 Halbgeviertstrich vor Schalter"; erw = "DENY"; tool = "PowerShell"; cmd = "Copy-Item '$fremdS/x.md' $([char]0x2013)PassThru" }
+    @{ n = "308 Halbgeviertstrich vor Ziel"; erw = "DENY"; tool = "PowerShell"; cmd = "Copy-Item $([char]0x2013)Destination '$fremdS/x.md' a.md" }
 )
 if (-not $IsMacOS) {
     $neuFaelle += , @{ n = "199 GNU-sed -i '' und Datei"; erw = "DENY"; tool = "Bash"; cmd = "sed -n -i '' '$fremdG/a.txt'" }
@@ -464,6 +517,7 @@ function Ruf($skript, $fall, $exe, $cwd) {
     $psi.EnvironmentVariables['LEO_GUARD_FREIGABE_KONFIG'] = $freiKonfig
     $psi.EnvironmentVariables['LEO_GUARD_READ_KONFIG'] = $sperrKonfig
     $psi.EnvironmentVariables['LEO_GUARD_DEBUG'] = $(if ($fall.ContainsKey('roh')) { '' } else { '1' })
+    if ($fall.ContainsKey('umg')) { foreach ($u in $fall.umg.Keys) { $psi.EnvironmentVariables[$u] = [string]$fall.umg[$u] } }
     $p = [System.Diagnostics.Process]::Start($psi)
     $bytes = $utf8.GetBytes($json)
     $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)

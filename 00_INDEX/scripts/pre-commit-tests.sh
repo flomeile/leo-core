@@ -33,14 +33,26 @@ git mv k.md k2.md; printf '%s\n' "<<<<<<""< HEAD" >> k2.md; git add k2.md; pruef
 # Feste Grenze des Grundkontexts (seit 7.0): 200 Byte erlaubt, gezaehlt ueber alle Dateien, die jede Session laedt.
 viel() { i=0; while [ $i -lt "$2" ]; do printf 'abcdefghi\n'; i=$((i+1)); done > "$1"; git add "$1"; }
 mkdir -p 00_INDEX 01_Basiskontext 10_System
-neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=200"; viel AGENTS.md 10; viel "01_Basiskontext/Meine Stimme.md" 9; git commit -qm gk >/dev/null 2>&1
 CLAUDECODE=1; export CLAUDECODE
+# Update auf 7.0 in einem System, das schon ueber der Zahl ab Werk liegt: Der Besitzer waehlt die Startzahl, die Datei ist neu.
+viel AGENTS.md 30; git commit -qm alt >/dev/null 2>&1
+viel AGENTS.md 29; neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=319"; pruefe "Update setzt die Startzahl ueber dem heutigen Stand" ja
+viel AGENTS.md 31; pruefe "danach waechst der Kontext bis zur Startzahl" ja
+viel AGENTS.md 32; pruefe "danach nicht darueber hinaus" nein
+neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=200"; viel AGENTS.md 10; viel "01_Basiskontext/Meine Stimme.md" 9; git commit -qm gk >/dev/null 2>&1
 viel AGENTS.md 11; pruefe "Grundkontext genau an der Grenze" ja
 viel AGENTS.md 12; pruefe "Grundkontext ueber der Grenze, Claude-Session" nein
 viel "01_Basiskontext/Meine Stimme.md" 12; pruefe "ueber der Grenze durch eine Datei mit Leerzeichen" nein
 viel 01_Basiskontext/README.md 40; pruefe "README im Basiskontext zaehlt nicht" ja
 viel 10_System/Modul.md 90; pruefe "Datei ausserhalb des Grundkontexts zaehlt nicht" ja
 viel AGENTS.md 30; neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=500"; pruefe "Claude hebt die Grenze im selben Commit" nein
+neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=500"; pruefe "Claude hebt die Grenze in einem eigenen Commit" nein
+neu 00_INDEX/grundkontext-grenze.txt "# ohne Zahl"; pruefe "Claude entfernt die Zahl" nein
+git rm -q 00_INDEX/grundkontext-grenze.txt; pruefe "Claude loescht die Datei" nein
+git mv 00_INDEX/grundkontext-grenze.txt 00_INDEX/alt.txt; pruefe "Claude benennt die Datei um" nein
+printf '# neuer Kommentar\ngrenze_byte=200\n' > 00_INDEX/grundkontext-grenze.txt; git add 00_INDEX/grundkontext-grenze.txt; pruefe "Claude aendert nur den Kommentar" ja
+neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=195"; pruefe "Claude senkt die Grenze" ja
+neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=200"; CLAUDECODE= git commit -qm gk1 >/dev/null 2>&1
 CLAUDECODE=; viel AGENTS.md 30; neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=500"; pruefe "der Besitzer hebt die Grenze" ja
 CLAUDECODE=1; viel AGENTS.md 31; pruefe "danach darf Claude wieder wachsen" ja
 neu 00_INDEX/grundkontext-grenze.txt "grenze_byte=200"; git commit -qm gk2 >/dev/null 2>&1
