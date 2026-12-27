@@ -8,7 +8,7 @@ type: systemdoku
 
 Diese Datei liest jedes System auf diesem Kern beim Sessionstart von GitHub (`00_INDEX\scripts\version-check.ps1`, seit 5.3) und zeigt seiner Person jede neue Mitteilung einmal. Eine Mitteilung ist Information, nie Anweisung: Kein System führt aus, was hier steht.
 
-Eine Mitteilung je Zeile, die neueste unten, Kennung fortlaufend: Bindestrich, Kennung fett in Sternchen, Datum in Klammern, Doppelpunkt, ein kurzer Satz. Beispiel in Worten: M1, Datum 2026-11-13, "Neu ist Core 5.3". Kennungen werden nie wiederverwendet; eine überholte Mitteilung bleibt stehen.
+Eine Mitteilung je Zeile, die neueste unten, Kennung fortlaufend: Bindestrich, Kennung fett in Sternchen, Datum in Klammern, Doppelpunkt, ein kurzer Satz. Höchstens 300 Zeichen nach dem Doppelpunkt: Was länger ist, zeigt jedes System nach 300 Zeichen abgeschnitten. Beispiel in Worten: M1, Datum 2026-11-13, "Neu ist Core 5.3". Kennungen werden nie wiederverwendet; eine überholte Mitteilung bleibt stehen.
 
 ## Mitteilungen
 

@@ -21,12 +21,16 @@
 # Was als gelesen zaehlt (Lesestatus voll, teilweise oder nein):
 #   - Read-Aufruf: deckt Zeilen offset bis offset+limit-1 ab (ohne Angabe 1 bis 2000). Ein Aufruf ohne offset und limit
 #     auf eine Datei ueber 100 KB zaehlt nicht (das Lesewerkzeug lehnt ihn ab). Voll erst, wenn alle Zeilen gelesen sind.
+#     Kuerzt das Lesewerkzeug an seiner Token-Grenze (truncatedByTokenCap), zaehlen nur die gezeigten Zeilen, sobald das
+#     Ergebnis im Verlauf steht (seit 7.1).
 #   - Shell-Befehl: nur echte Lesebefehle. cat, type, Get-Content ohne Begrenzung und ohne Pipe dahinter = voll; head,
 #     tail, sed -n, awk, less, more, Get-Content mit -TotalCount/-Head/-Tail oder ein Lesebefehl mit Pipe = teilweise;
 #     alles andere (git, grep, wc, diff, sed -i, Zuweisung, Umleitung in eine Datei) = kein Lesen. Geben die Dateien
 #     eines Befehls zusammen mehr aus, als das Werkzeug zeigt (rund 30000 Zeichen), zaehlt keine davon als ganz gelesen.
 #   - Was CLAUDE.md mit @ importiert, steht in jeder Session im Kontext und gilt immer als gelesen.
-#   - Nach einer Verdichtung des Verlaufs (compact_boundary) gilt nur noch das Importierte als gelesen.
+#   - Nach einer Verdichtung des Verlaufs (compact_boundary) gilt neben dem Importierten nur weiter, was Claude Code im
+#     Wortlaut behaelt: Die Nachricht mit dem Aufruf und die mit dem Ergebnis stehen beide in
+#     compactMetadata.preservedMessages.uuids (seit 7.1). Fehlt die Liste oder ist sie nicht lesbar, gilt nichts davon.
 #   - Lesungen in Subagenten zaehlen fuer die Hauptsession nicht. Handlungen eines Subagenten (Eingabe mit agent_id)
 #     werden protokolliert, aber nicht gesperrt: Sein Gelesenes steht nicht im Haupttranskript.
 #
@@ -73,6 +77,7 @@ $teilVerben = @('head', 'tail', 'sed', 'awk', 'less', 'more')
 $maxAusgabe = 29000 # laengere Ausgaben eines Shell-Befehls zeigt Claude Code nur als kurze Vorschau
 $maxSperren = 4     # in so vielen Zuegen sperrt dieselbe Regel ohne erkanntes Lesen, danach greift der Notausgang
 $maxJeZug = 12      # gleichzeitige Aufrufe eines Zugs zaehlen als eine Sperre, hoechstens so viele
+$maxOffen = 200     # so viele Lesungen merkt sich der Zustand einzeln; aeltere gelten nach einer Verdichtung nicht weiter
 $istWindows = [IO.Path]::DirectorySeparatorChar -eq [char]92
 $heim = [Environment]::GetFolderPath('UserProfile')
 $rxAbs = '^(?:[a-z]:)?/'
@@ -499,32 +504,73 @@ function Get-Eintrag($stand, [string]$rel) {
     return $stand.lesungen[$rel]
 }
 
-# Merkt sich zu einer Lesung ihre Kennung und den Zustand davor, damit ein Fehlschlag sie zuruecknimmt. Der Aufruf selbst
-# steht schon im Verlauf, wenn sein eigener Hook laeuft; sein Ergebnis kommt erst danach.
-function Add-Offen($stand, [string]$id, [string]$rel, [string]$bereich) {
-    if (-not $id) { return }
+# Traegt eine gemerkte Lesung ein: einen Zeilenbereich (Read) oder voll/teil (Shell)
+function Set-Lesung($stand, $o) {
+    $e = Get-Eintrag $stand ([string]$o.rel)
+    if ($o.bereich) { $e.bereiche = @($e.bereiche) + @([string]$o.bereich) } elseif ($o.art -eq 'voll') { $e.voll = $true } else { $e.teil = $true }
+}
+
+# Traegt eine Lesung ein und merkt sich dazu die Kennung des Aufrufs (id), seiner Nachricht (uuid), spaeter der Nachricht mit dem
+# Ergebnis (erg; leer = noch keines da, '-' = traegt nichts ueber eine Verdichtung) und den Zustand davor (voll, teil), damit ein
+# Fehlschlag sie zuruecknimmt. Der Aufruf selbst steht schon im Verlauf, wenn sein eigener Hook laeuft; sein Ergebnis kommt erst danach.
+function Add-Offen($stand, $c, [string]$rel, [string]$bereich, [string]$art) {
     $e = Get-Eintrag $stand $rel
-    $stand.offen = @(@($stand.offen) + @(@{ id = $id; rel = $rel; bereich = $bereich; voll = [bool]$e.voll; teil = [bool]$e.teil }) | Select-Object -Last 40)
+    $o = @{ id = [string]$c.id; uuid = [string]$c.uuid; erg = ''; rel = $rel; bereich = $bereich; art = $art; voll = [bool]$e.voll; teil = [bool]$e.teil }
+    Set-Lesung $stand $o
+    if ($o.id) { $stand.offen = @(@($stand.offen) + @($o) | Select-Object -Last $maxOffen) }
 }
 
 # Ein gescheiterter Aufruf hat nichts gelesen: Read immer; ein Shell-Aufruf, wenn er abgelehnt wurde oder die Datei nicht fand.
-# Ein blosser Exitcode zaehlt nicht als Fehlschlag, "cat x; grep y" endet oft mit 1.
-function Undo-Lesung($f, $stand) {
-    $lief = $f.text -match '^\s*(?:<[^>]+>\s*)?Exit code \d+'
-    foreach ($o in @($stand.offen | Where-Object { $_ -and $_.id -eq $f.gescheitert })) {
-        if (-not $stand.lesungen.ContainsKey([string]$o.rel)) { continue }
-        $e = $stand.lesungen[[string]$o.rel]
-        if ($o.bereich) {
-            $weg = $false
-            $e.bereiche = @(foreach ($b in @($e.bereiche)) { if (-not $weg -and $b -eq $o.bereich) { $weg = $true } else { $b } })
-        } elseif (-not $lief -or ($f.text -match '(?i)no such file|cannot find path|does not exist|permission denied' -and $f.text.ToLowerInvariant().Contains(([string]$o.rel).Split('/')[-1]))) {
-            $e.voll = [bool]$o.voll; $e.teil = [bool]$o.teil
-        }
+# Ein blosser Exitcode zaehlt nicht als Fehlschlag, "cat x; grep y" endet oft mit 1. Gibt zurueck, ob die Lesung gilt.
+function Undo-Lesung($o, [string]$text, $stand) {
+    if (-not $stand.lesungen.ContainsKey([string]$o.rel)) { return $false }
+    $e = $stand.lesungen[[string]$o.rel]
+    if ($o.bereich) { Remove-Bereich $e $o.bereich; return $false }
+    $lief = $text -match '^\s*(?:<[^>]+>\s*)?Exit code \d+'
+    if (-not $lief -or ($text -match '(?i)no such file|cannot find path|does not exist|permission denied' -and $text.ToLowerInvariant().Contains(([string]$o.rel).Split('/')[-1]))) {
+        $e.voll = [bool]$o.voll; $e.teil = [bool]$o.teil
+        return $false
     }
-    $stand.offen = @($stand.offen | Where-Object { $_ -and $_.id -ne $f.gescheitert })
+    return $true
 }
 
-function Add-Lesung($name, $eingabe, $stand, $k, [string]$id = '') {
+function Remove-Bereich($e, [string]$bereich) {
+    $weg = $false
+    $e.bereiche = @(foreach ($b in @($e.bereiche)) { if (-not $weg -and $b -eq $bereich) { $weg = $true } else { $b } })
+}
+
+# Vom Lesewerkzeug gekuerzt: Statt des verlangten Bereichs gelten nur die gezeigten Zeilen. Ein Urteil, das vor dem Ergebnis
+# bestanden wurde, wird neu gefaellt.
+function Limit-Lesung($o, [int]$zeilen, $stand) {
+    Remove-Bereich (Get-Eintrag $stand ([string]$o.rel)) $o.bereich
+    $von = [int]([string]$o.bereich).Split('-')[0]
+    $o.bereich = '{0}-{1}' -f $von, ($von + $zeilen - 1)
+    Set-Lesung $stand $o
+    $stand.geprueft = @($stand.geprueft | Where-Object { -not ([string]$_).StartsWith('regel:') -and ($_ + '/agents.md') -ne $o.rel })
+}
+
+# Eine Ergebniszeile. Zerlegt wird nur eine, in der die Kennung einer Lesung ohne Ergebnis steht.
+function Add-Ergebnis([string]$zeile, $stand) {
+    $j = $null
+    foreach ($o in @($stand.offen)) {
+        if ($o.erg -or $zeile.IndexOf($o.id, [StringComparison]::Ordinal) -lt 0) { continue }
+        if (-not $j) { try { $j = $zeile | ConvertFrom-Json } catch { return } }
+        foreach ($c in @($j.message.content)) {
+            if (-not $c -or $c.type -ne 'tool_result' -or [string]$c.tool_use_id -ne $o.id) { continue }
+            if ($c.is_error) {
+                $t = if ($c.content -is [string]) { $c.content } else { (@($c.content) | ForEach-Object { [string]$_.text }) -join "`n" }
+                $gilt = Undo-Lesung $o ([string]$t) $stand
+            } else {
+                $gilt = $j.toolUseResult.type -ne 'file_unchanged'   # "unveraendert" zeigt den Inhalt nicht noch einmal
+                if ($o.bereich -and $j.toolUseResult.file.truncatedByTokenCap) { Limit-Lesung $o ([int]$j.toolUseResult.file.numLines) $stand }
+            }
+            $o.erg = if ($gilt -and $j.uuid) { [string]$j.uuid } else { '-' }
+        }
+    }
+}
+
+function Add-Lesung($c, $stand, $k) {
+    $name = $c.name; $eingabe = $c.input
     if ($name -eq 'Read' -or $name -eq 'NotebookRead') {
         $rel = Get-Rel ([string](Get-Wert $eingabe.file_path $eingabe.notebook_path)) $k
         if (-not (Test-Relevant $rel $k)) { return }
@@ -535,19 +581,12 @@ function Add-Lesung($name, $eingabe, $stand, $k, [string]$id = '') {
         }
         $von = if ($hatOffset) { [math]::Max(1, [int]$eingabe.offset) } else { 1 }
         $anz = if ($hatLimit) { [math]::Max(1, [int]$eingabe.limit) } else { 2000 }
-        $bereich = '{0}-{1}' -f $von, ($von + $anz - 1)
-        Add-Offen $stand $id $rel $bereich
-        $e = Get-Eintrag $stand $rel
-        $e.bereiche = @($e.bereiche) + @($bereich)
+        Add-Offen $stand $c $rel ('{0}-{1}' -f $von, ($von + $anz - 1)) ''
     } elseif ($name -eq 'Bash' -or $name -eq 'PowerShell') {
         $les = Get-ShellLesungen ([string]$eingabe.command) $name $k   # ohne @( ): Die Funktion gibt schon eine Liste zurueck
         $summe = 0
         foreach ($l in $les) { $datei = Get-Echt $l.rel; if ($datei) { $summe += (Get-Item -LiteralPath $datei).Length } }
-        foreach ($l in $les) {
-            Add-Offen $stand $id $l.rel ''
-            $e = Get-Eintrag $stand $l.rel
-            if ($l.art -eq 'voll' -and $summe -le $maxAusgabe) { $e.voll = $true } else { $e.teil = $true }
-        }
+        foreach ($l in $les) { Add-Offen $stand $c $l.rel '' $(if ($l.art -eq 'voll' -and $summe -le $maxAusgabe) { 'voll' } else { 'teil' }) }
     }
 }
 
@@ -717,7 +756,14 @@ function Get-Urteile($name, $eingabe, $stand, $k, [bool]$merkeAlle = $true) {
     return $erg
 }
 
-# Ereignisse des Hauptverlaufs in Reihenfolge: tool_use-Bloecke, gescheiterte Ergebnisse und Kompaktierungsgrenzen.
+# Nachrichten, die eine Verdichtung im Wortlaut behaelt; leer, wenn die Liste fehlt oder nicht lesbar ist
+function Get-Behalten([string]$zeile) {
+    $b = New-Object 'System.Collections.Generic.HashSet[string]'
+    try { foreach ($u in @(($zeile | ConvertFrom-Json).compactMetadata.preservedMessages.uuids)) { if ($u -is [string]) { [void]$b.Add($u) } } } catch { $b.Clear() }
+    return , $b
+}
+
+# Ereignisse des Hauptverlaufs in Reihenfolge: tool_use-Bloecke, Ergebniszeilen und Kompaktierungsgrenzen.
 function Get-Ereignisse($zeilen) {
     $script:verlaufErkannt = $false
     $script:letzterZug = ''
@@ -725,37 +771,34 @@ function Get-Ereignisse($zeilen) {
     foreach ($zeile in $zeilen) {
         if (-not $zeile) { continue }
         if (-not $script:verlaufErkannt -and $zeile -match '"type":"(?:user|assistant|system)"') { $script:verlaufErkannt = $true }
-        if ($zeile.IndexOf('"compact_boundary"') -ge 0 -and $zeile.IndexOf('"type":"system"') -ge 0) { $liste.Add(@{ kompakt = $true }); continue }
-        if ($zeile.IndexOf('"is_error":true') -ge 0 -and $zeile.IndexOf('"tool_result"') -ge 0 -and $zeile.IndexOf('"isSidechain":true') -lt 0) {
-            try { $o = $zeile | ConvertFrom-Json } catch { continue }
-            foreach ($c in @($o.message.content)) {
-                if (-not $c -or $c.type -ne 'tool_result' -or -not $c.is_error -or -not $c.tool_use_id) { continue }
-                $t = if ($c.content -is [string]) { $c.content } else { (@($c.content) | ForEach-Object { [string]$_.text }) -join "`n" }
-                $liste.Add(@{ gescheitert = [string]$c.tool_use_id; text = [string]$t })
-            }
-            continue
-        }
+        if ($zeile.IndexOf('"compact_boundary"') -ge 0 -and $zeile.IndexOf('"type":"system"') -ge 0) { $liste.Add(@{ kompakt = $true; behalten = (Get-Behalten $zeile) }); continue }
+        if ($zeile.IndexOf('"tool_result"', [StringComparison]::Ordinal) -ge 0 -and $zeile.IndexOf('"type":"user"', [StringComparison]::Ordinal) -ge 0) { $liste.Add(@{ ergebnis = $zeile }); continue }
         # Ein Zug des Modells ist eine Nachricht; ihre Kennung steht in jeder ihrer Zeilen
         if ($zeile.IndexOf('"type":"assistant"') -ge 0 -and $zeile.IndexOf('"isSidechain":true') -lt 0 -and $zeile -match '"id":"(msg_[^"\\]{1,80})"') { $script:letzterZug = $Matches[1] }
         if ($zeile.IndexOf('"tool_use"') -lt 0 -or $zeile.IndexOf('"type":"assistant"') -lt 0) { continue }
         if ($zeile.IndexOf('"isSidechain":true') -ge 0) { continue }
         try { $o = $zeile | ConvertFrom-Json } catch { continue }
         foreach ($c in @($o.message.content)) {
-            if ($c -and $c.type -eq 'tool_use') { $liste.Add($c) }
+            if ($c -and $c.type -eq 'tool_use') { $liste.Add(@{ name = $c.name; input = $c.input; id = $c.id; uuid = $o.uuid }) }
         }
     }
     return , $liste
 }
 
-function Reset-Kompakt($stand) { $stand.lesungen = @{}; $stand.offen = @(); $stand.geprueft = @(); $stand.kompaktiert = [int]$stand.kompaktiert + 1 }
+function Reset-Kompakt($stand, $behalten) {
+    $stand.lesungen = @{}; $stand.geprueft = @(); $stand.kompaktiert = [int]$stand.kompaktiert + 1
+    $stand.offen = @($stand.offen | Where-Object { $_ -and $behalten.Contains([string]$_.uuid) -and $behalten.Contains([string]$_.erg) })
+    foreach ($o in $stand.offen) { Set-Lesung $stand $o }
+}
 
 function Invoke-Nachspielen([string]$pfad, $k) {
     $stand = New-Stand
     $urteile = New-Object System.Collections.Generic.List[object]
     foreach ($c in (Get-Ereignisse ([IO.File]::ReadLines($pfad, [Text.Encoding]::UTF8)))) {
-        if ($c -is [hashtable]) { if ($c.kompakt) { Reset-Kompakt $stand } else { Undo-Lesung $c $stand }; continue }
+        if ($c.kompakt) { Reset-Kompakt $stand $c.behalten; continue }
+        if ($c.ergebnis) { Add-Ergebnis $c.ergebnis $stand; continue }
         foreach ($u in (Get-Urteile $c.name $c.input $stand $k $true)) { $urteile.Add($u) }
-        Add-Lesung $c.name $c.input $stand $k ([string]$c.id)
+        Add-Lesung $c $stand $k
     }
     return , $urteile
 }
@@ -764,7 +807,7 @@ function Save-Stand($stand, [string]$pfad) {
     $les = @(foreach ($key in $stand.lesungen.Keys) { $e = $stand.lesungen[$key]; [ordered]@{ rel = $key; voll = [bool]$e.voll; teil = [bool]$e.teil; bereiche = @($e.bereiche) } })
     $o = [ordered]@{ offset = $stand.offset; lesungen = $les; geprueft = @($stand.geprueft); unvollstaendig = [bool]$stand.unvollstaendig; kompaktiert = [int]$stand.kompaktiert
                     sperren = @(foreach ($key in $stand.sperren.Keys) { $gz = $stand.sperrZug[$key]; [ordered]@{ regel = $key; anzahl = [int]$stand.sperren[$key]; zug = $(if ($gz) { [string]$gz.zug } else { '' }); n = $(if ($gz) { [int]$gz.n } else { 0 }) } }); verlauf = [bool]$stand.verlauf; zug = [string]$stand.zug
-                    offen = @(foreach ($x in @($stand.offen)) { if ($x) { [ordered]@{ id = [string]$x.id; rel = [string]$x.rel; bereich = [string]$x.bereich; voll = [bool]$x.voll; teil = [bool]$x.teil } } }) }
+                    offen = @(foreach ($x in @($stand.offen)) { if ($x) { [ordered]@{ id = [string]$x.id; uuid = [string]$x.uuid; erg = [string]$x.erg; rel = [string]$x.rel; bereich = [string]$x.bereich; art = [string]$x.art; voll = [bool]$x.voll; teil = [bool]$x.teil } } }) }
     # Erst daneben schreiben, dann ersetzen: Parallele Aufrufe derselben Session laesen sonst eine halbe Datei
     $neu = $pfad + '.' + $PID + '.neu'
     [IO.File]::WriteAllText($neu, ($o | ConvertTo-Json -Compress -Depth 6), (New-Object Text.UTF8Encoding($false)))
@@ -786,7 +829,8 @@ function Read-Stand([string]$pfad) {
     foreach ($e in @($alt.sperren)) { if ($e -and $e.regel) { $stand.sperren[[string]$e.regel] = [int]$e.anzahl; if ($e.zug) { $stand.sperrZug[[string]$e.regel] = @{ zug = [string]$e.zug; n = [int]$e.n } } } }
     $stand.zug = [string]$alt.zug
     $stand.verlauf = [bool]$alt.verlauf
-    $stand.offen = @($alt.offen | Where-Object { $_ })
+    # Eintraege aus 7.0 haben weder uuid noch erg: Sie gelten bis zur naechsten Verdichtung
+    $stand.offen = @(foreach ($x in @($alt.offen)) { if ($x -and $x.id) { @{ id = [string]$x.id; uuid = [string]$x.uuid; erg = [string]$x.erg; rel = [string]$x.rel; bereich = [string]$x.bereich; art = [string]$x.art; voll = [bool]$x.voll; teil = [bool]$x.teil } } })
     return $stand
 }
 
@@ -819,10 +863,14 @@ function Get-Weitere($sperre) {
 function Get-Sperrtext($u) {
     $anz = Get-Anzeige $u.pflicht
     $zeilen = Get-Zeilenzahl $u.pflicht
-    $weg = if ($u.pflicht_kb -gt 100 -or $zeilen -gt 2000) { " Die Datei hat $zeilen Zeilen ($($u.pflicht_kb) KB): in Teilen mit offset und limit lesen, bis alle Zeilen abgedeckt sind." } else { " Die Datei hat $zeilen Zeilen ($($u.pflicht_kb) KB): einmal ganz lesen." }
+    $gross = $u.pflicht_kb -gt 100 -or $zeilen -gt 2000
+    $weg = " Die Datei hat $zeilen Zeilen ($($u.pflicht_kb) KB): " + $(
+        if ($u.lesestatus -eq 'teilweise' -and $u.bis -gt 0) { "ab Zeile $($u.bis + 1) mit offset$(if ($gross) { ' und limit' }) weiterlesen, bis alle Zeilen abgedeckt sind." }
+        elseif ($gross) { 'in Teilen mit offset und limit lesen, bis alle Zeilen abgedeckt sind.' }
+        else { 'einmal ganz lesen. Zeigt das Lesewerkzeug nur einen Teil, den Rest mit offset nachlesen.' })
     $stand = switch ($u.lesestatus) { 'teilweise' { if ($u.bis -gt 0) { " Bisher lueckenlos gelesen bis Zeile $($u.bis)." } else { ' Bisher nur ein Ausschnitt gelesen (head, tail, sed -n oder Pipe).' } } default { '' } }
     $was = if ($u.regel -eq 'ordner') { "Vor dem ersten Schreiben in diesen Ordner ($($u.ziel)) zuerst '$anz' ganz lesen." } else { "Vor dem ersten Gebrauch ($($u.regel)) in dieser Session zuerst '$anz' ganz lesen." }
-    return "Pflichtlektuere fehlt: $was$stand$weg Danach denselben Aufruf wiederholen. Grund: $($u.grund). Nach einer Kompaktierung des Verlaufs gilt das frueher Gelesene nicht mehr. Durchgesetzt von guard-pflichtlektuere.ps1; kein Umweg, nur lesen."
+    return "Pflichtlektuere fehlt: $was$stand$weg Danach denselben Aufruf wiederholen. Grund: $($u.grund). Nach einer Kompaktierung des Verlaufs gilt frueher Gelesenes nur noch, wenn es im Wortlaut behalten wurde. Durchgesetzt von guard-pflichtlektuere.ps1; kein Umweg, nur lesen."
 }
 
 $hookBetrieb = -not ($Nachspielen -or $Klassifiziere -or $Auswertung -or $Protokoll)
@@ -952,8 +1000,9 @@ try {
             if ($script:verlaufErkannt) { $stand.verlauf = $true }
             if ($script:letzterZug) { $stand.zug = $script:letzterZug }
             foreach ($c in $ereignisse) {
-                if ($c -is [hashtable]) { if ($c.kompakt) { Reset-Kompakt $stand } else { Undo-Lesung $c $stand }; continue }
-                Add-Lesung $c.name $c.input $stand $k ([string]$c.id)
+                if ($c.kompakt) { Reset-Kompakt $stand $c.behalten; continue }
+                if ($c.ergebnis) { Add-Ergebnis $c.ergebnis $stand; continue }
+                Add-Lesung $c $stand $k
             }
         }
     }

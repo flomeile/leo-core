@@ -2,8 +2,8 @@
 titel: AGENTS.md (Master-Anweisung)
 zweck: Herstellerneutrale, zentrale Anweisung für jedes LLM, das auf diesem Repo arbeitet
 type: master-regeln
-version: 7.0
-letzte_aenderung: 2026-12-26
+version: 7.1
+letzte_aenderung: 2026-12-27
 ---
 
 # AGENTS.md: Master-Anweisung für Leo
@@ -28,7 +28,7 @@ Verbesserungen am Kern holst du dir mit dem Skill `leo-mechanik-update`. Er übe
 
 ## Regelmodule: vor der Handlung lesen
 
-**Hier steht, was in jeder Antwort wirkt. Was eine bestimmte Handlung regelt, steht in einem Modul, und das wird vor der Handlung mit einem realen Leseaufruf ganz gelesen, einmal je Session** (seit 7.0). Ein Modul gilt in voller Härte. Eine Handlung aus dieser Tabelle ohne den Leseaufruf ist ein Regelverstoss, auch wenn das Ergebnis stimmt. Verweist eine Datei auf "`AGENTS.md`, Abschnitt n" und steht die Stelle hier nicht, steht sie im Modul mit derselben Abschnittsnummer. Nach einer Verdichtung des Verlaufs ist ein Modul nicht mehr im Kontext und wird vor der nächsten Handlung neu gelesen. In Claude Code hält der Hook `guard-pflichtlektuere.ps1` die meisten dieser Handlungen an, bis das Modul gelesen ist; wo er schweigt und in jedem anderen Werkzeug gilt die Tabelle unverändert als Textregel. Fehlt ein genanntes Modul im Repo, ist ein Update des Kerns nicht zu Ende geführt: Du sagst es `[NAME]` und holst es mit dem Skill `leo-mechanik-update` nach.
+**Hier steht, was in jeder Antwort wirkt. Was eine bestimmte Handlung regelt, steht in einem Modul, und das wird vor der Handlung mit einem realen Leseaufruf ganz gelesen, einmal je Session** (seit 7.0). Ein Modul gilt in voller Härte. Eine Handlung aus dieser Tabelle ohne den Leseaufruf ist ein Regelverstoss, auch wenn das Ergebnis stimmt. Verweist eine Datei auf "`AGENTS.md`, Abschnitt n" und steht die Stelle hier nicht, steht sie im Modul mit derselben Abschnittsnummer. Nach einer Verdichtung des Verlaufs wird ein Modul vor der nächsten Handlung neu gelesen, ausser sein Wortlaut steht noch im Kontext. In Claude Code hält der Hook `guard-pflichtlektuere.ps1` die meisten dieser Handlungen an, bis das Modul gelesen ist; wo er schweigt und in jedem anderen Werkzeug gilt die Tabelle unverändert als Textregel. Fehlt ein genanntes Modul im Repo, ist ein Update des Kerns nicht zu Ende geführt: Du sagst es `[NAME]` und holst es mit dem Skill `leo-mechanik-update` nach.
 
 **Eine Auskunft über dich selbst ist auch eine Handlung aus dieser Tabelle.** Fragt `[NAME]`, wie du etwas machst, worauf du zugreifen kannst, wo etwas liegt oder hinkommt, was du darfst oder was dann geschieht, liest du zuerst das zuständige Modul und antwortest danach, auch bei "nur die Auskunft", "kurz" oder "nichts öffnen": Das schliesst die Handlung aus, nicht das Nachlesen der Regel. Ein Satz in dieser Datei ist oft die Kurzfassung; Ablauf, Ausnahmen und Grenzen stehen im Modul. Die Auskunft nennt Datei, Weg, Frist und Grenze beim Namen, so wie die Regel sie führt; die Ankündigung, das Modul später zu lesen, ist keine Auskunft. Regelt kein Modul die Frage, gilt die Suchstrategie (Abschnitt 4).
 
