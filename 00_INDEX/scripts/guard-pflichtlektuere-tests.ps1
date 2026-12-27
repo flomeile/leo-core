@@ -404,6 +404,117 @@ $h = Hook 'Write' $zg @() @{} @((Z 'Read' @{ file_path = $gr; offset = 1; limit 
 Pruefe 'Luecke dazwischen: gesperrt' (Nennt $h.grund '40_Gross/AGENTS.md') $h.grund
 
 Warte
+"7b Verdichtung: Was Claude Code im Wortlaut behaelt, gilt weiter (compactMetadata.preservedMessages.uuids)"
+# Kennungen wie im echten Verlauf: Aufruf t1 steht in Nachricht a-t1, sein Ergebnis in Nachricht e-t1
+function A([string]$id, [string]$name, $eingabe) { return ([ordered]@{ type = 'assistant'; isSidechain = $false; message = @{ content = @(@{ type = 'tool_use'; id = $id; name = $name; input = $eingabe }) }; uuid = "a-$id" } | ConvertTo-Json -Compress -Depth 8) }
+function E([string]$id, [string]$scheitert = '', [string]$art = 'text', $datei = @{}) { return ([ordered]@{ type = 'user'; isSidechain = $false; message = @{ content = @([ordered]@{ tool_use_id = $id; type = 'tool_result'; content = $(if ($scheitert) { $scheitert } else { 'x' }); is_error = [bool]$scheitert }) }; uuid = "e-$id"; toolUseResult = @{ type = $art; file = $datei } } | ConvertTo-Json -Compress -Depth 8) }
+function K([string[]]$uuids) { return ([ordered]@{ type = 'system'; subtype = 'compact_boundary'; content = 'Conversation compacted'; compactMetadata = [ordered]@{ trigger = 'auto'; preservedMessages = [ordered]@{ uuids = @($uuids) } } } | ConvertTo-Json -Compress -Depth 8) }
+$lg = @{ file_path = (P $git) }; $r1 = A 't1' 'Read' $lg; $beide = K @('a-t1', 'e-t1')
+$cat1 = A 't1' 'Bash' (B "cat '$R/$git'"); $head = "head -5 '$R/$git'"
+foreach ($f in @(
+    @('Aufruf und Ergebnis behalten: gilt weiter', @($r1, (E 't1'), $beide), $true),
+    @('nur der Aufruf behalten: gilt nicht', @($r1, (E 't1'), (K @('a-t1'))), $false),
+    @('nur das Ergebnis behalten: gilt nicht', @($r1, (E 't1'), (K @('e-t1'))), $false),
+    @('andere Nachrichten behalten: gilt nicht', @($r1, (E 't1'), (K @('a-t9', 'e-t9'))), $false),
+    @('Ergebnis fehlt im Verlauf: gilt nicht', @($r1, $beide), $false),
+    @('leere Liste: gilt nicht', @($r1, (E 't1'), (K @())), $false),
+    @('Verdichtung ohne Liste: gilt nicht', @($r1, (E 't1'), $KOMPAKT), $false),
+    @('Liste ist nur ein Text: gilt nicht', @($r1, (E 't1'), '{"type":"system","subtype":"compact_boundary","compactMetadata":{"preservedMessages":"a-t1 e-t1"}}'), $false),
+    @('Zeile der Verdichtung ist kein gueltiges JSON: gilt nicht', @($r1, (E 't1'), $beide.TrimEnd('}')), $false),
+    @('gescheiterter Read behalten: gilt nicht', @($r1, (E 't1' 'File does not exist.'), $beide), $false),
+    @('Ergebnis ohne Inhalt (unveraendert) behalten: gilt nicht', @($r1, (E 't1' '' 'file_unchanged'), $beide), $false),
+    @('cat behalten: gilt weiter', @($cat1, (E 't1'), $beide), $true),
+    @('cat gelesen, grep ohne Treffer, behalten: gilt weiter', @((A 't1' 'Bash' (B "cat '$R/$git'; grep x b.md")), (E 't1' "Exit code 1`nInhalt"), $beide), $true),
+    @('cat findet die Datei nicht, behalten: gilt nicht', @($cat1, (E 't1' "Exit code 1`ncat: ${git}: No such file or directory"), $beide), $false),
+    @('head behalten: gilt nicht', @((A 't1' 'Bash' (B $head)), (E 't1'), $beide), $false),
+    @('Read verdichtet, nur head behalten: gilt nicht', @($r1, (E 't1'), (A 't2' 'Bash' (B $head)), (E 't2'), (K @('a-t2', 'e-t2'))), $false),
+    @('cat verdichtet, danach head behalten: gilt nicht', @($cat1, (E 't1'), (A 't2' 'Bash' (B $head)), (E 't2'), (K @('a-t2', 'e-t2'))), $false),
+    @('zwei Verdichtungen, beide behalten sie: gilt weiter', @($r1, (E 't1'), $beide, $beide), $true),
+    @('zwei Verdichtungen, nur die erste behaelt sie: gilt nicht', @($r1, (E 't1'), $beide, (K @('a-t2'))), $false),
+    @('zwei Verdichtungen, erst die zweite nennt sie: gilt nicht', @($r1, (E 't1'), (K @('a-t2')), $beide), $false),
+    @('60 weitere Lesungen danach, alles behalten: gilt weiter', @(@($r1, (E 't1')) + @(foreach ($i in 100..159) { (A "t$i" 'Read' @{ file_path = (P '20_Garten/AGENTS.md') }); (E "t$i") }) + @((K (@('a-t1', 'e-t1') + @(100..159 | ForEach-Object { "a-t$_"; "e-t$_" }))))), $true))) {
+    Plane $f[0] 'Bash' $c @() $f[1] $(if ($f[2]) { $istFrei } else { $istGesperrt }) 'Git'
+}
+$g1 = A 't1' 'Read' @{ file_path = $gr; offset = 1; limit = 2000 }; $g2 = A 't2' 'Read' @{ file_path = $gr; offset = 2001; limit = 1000 }
+$nurBis = { param($f, $h) Pruefe $f.titel ((Nennt $h.grund '40_Gross/AGENTS.md') -and $h.grund -match 'ab Zeile 2001 mit offset') $h.grund }
+Plane 'beide Teile einer grossen Datei behalten: gilt weiter' 'Write' $zg @() @($g1, (E 't1'), $g2, (E 't2'), (K @('a-t1', 'e-t1', 'a-t2', 'e-t2'))) $istFrei
+Plane 'nur der erste Teil behalten: gesperrt, Zeile zum Weiterlesen genannt' 'Write' $zg @() @($g1, (E 't1'), $g2, (E 't2'), $beide) $nurBis
+Plane 'zweiter Teil erst nach der Verdichtung gelesen: frei' 'Write' $zg @() @($g1, (E 't1'), $beide, $g2, (E 't2')) $istFrei
+$zwei = @($r1, (E 't1'), (A 't2' 'Read' @{ file_path = (P '20_Garten/AGENTS.md') }), (E 't2'), (K @('a-t2', 'e-t2')))
+Plane 'zwei Dateien, eine behalten: diese gilt' 'Write' @{ file_path = (P '20_Garten/Alt.md') } @() $zwei $istFrei
+Plane 'zwei Dateien, eine behalten: die andere nicht' 'Bash' $c @() $zwei $istGesperrt 'Git'
+Warte
+# Dasselbe ueber mehrere Aufrufe der Sperre: Der Zustand muss die Kennungen mitnehmen
+function Neu([string[]]$zeilen) { $script:sid = [guid]::NewGuid().ToString('N'); $script:tp = Transkript (@($START) + $zeilen) }
+function Dazu([string[]]$zeilen) { [IO.File]::AppendAllText($tp, (($zeilen -join "`n") + "`n"), $utf8) }
+function Lauf($eingabe = $c, [string]$werkzeug = 'Bash') { return (Hook $werkzeug $eingabe -tp $tp -sid $sid).grund }
+$leerlauf = B 'ls'
+Neu @($r1, (E 't1')); $null = Lauf $leerlauf; Dazu @($beide); $g = Lauf
+Pruefe 'Lesung und Verdichtung in getrennten Aufrufen: gilt weiter' ($g -eq '') $g
+Dazu @($beide); $g = Lauf
+Pruefe 'zweite Verdichtung im naechsten Aufruf: gilt weiter' ($g -eq '') $g
+Dazu @((K @('a-t9'))); $g = Lauf
+Pruefe 'dritte Verdichtung behaelt sie nicht: gesperrt' (Nennt $g $git) $g
+Neu @($r1); $null = Lauf $leerlauf; Dazu @((E 't1')); $null = Lauf $leerlauf; Dazu @($beide); $g = Lauf
+Pruefe 'Aufruf, Ergebnis und Verdichtung in drei Aufrufen: gilt weiter' ($g -eq '') $g
+Neu @($r1); $null = Lauf $leerlauf; Dazu @((E 't1' 'File does not exist.'), $beide); $g = Lauf
+Pruefe 'Read scheitert erst im naechsten Aufruf, behalten: gesperrt' (Nennt $g $git) $g
+Neu @($cat1); $null = Lauf $leerlauf; Dazu @((E 't1')); $null = Lauf $leerlauf; Dazu @($beide); $g = Lauf
+Pruefe 'cat ueber drei Aufrufe: gilt weiter' ($g -eq '') $g
+# Zustand aus 7.0: Eintraege ohne die neuen Kennungen
+function AltesFormat {
+    $d = @(Get-ChildItem -LiteralPath $stand -Filter "$sid*")[0].FullName; $j = [IO.File]::ReadAllText($d) | ConvertFrom-Json
+    $j.offen = @($j.offen | Select-Object id, rel, bereich, voll, teil); [IO.File]::WriteAllText($d, ($j | ConvertTo-Json -Compress -Depth 6), $utf8)
+}
+$protVorher = @(Get-Content -LiteralPath (Join-Path $stand 'protokoll.jsonl') -Encoding UTF8 | Where-Object { $_ -match '"fehler"' }).Count
+Neu @($r1, (E 't1')); $null = Lauf $leerlauf; AltesFormat; $g = Lauf
+Pruefe 'Zustand aus 7.0, ohne Verdichtung: Lesung gilt' ($g -eq '') $g
+Neu @($r1, (E 't1')); $null = Lauf $leerlauf; AltesFormat; Dazu @($beide); $g = Lauf
+Pruefe 'Zustand aus 7.0, danach Verdichtung: alles vergessen wie bisher' (Nennt $g $git) $g
+Neu @($r1); $null = Lauf $leerlauf; AltesFormat; Dazu @((E 't1' 'File does not exist.')); $g = Lauf
+Pruefe 'Zustand aus 7.0, danach Fehlschlag: gesperrt' (Nennt $g $git) $g
+$protNachher = @(Get-Content -LiteralPath (Join-Path $stand 'protokoll.jsonl') -Encoding UTF8 | Where-Object { $_ -match '"fehler"' }).Count
+Pruefe 'Zustand aus 7.0: kein eigener Fehler der Sperre' ($protNachher -eq $protVorher) "$protVorher, $protNachher"
+
+"7c Vom Lesewerkzeug gekuerzte Lesung (truncatedByTokenCap): nur die gezeigten Zeilen zaehlen"
+Lege '50_Lang/AGENTS.md' ((1..178 | ForEach-Object { "Zeile $_" }) -join "`n"); Lege $git ((1..178 | ForEach-Object { "Zeile $_" }) -join "`n")
+$la = @{ file_path = (P '50_Lang/AGENTS.md') }; $zl = @{ file_path = (P '50_Lang/a.txt') }
+function L([string]$id, [int]$offset) { return (A $id 'Read' @{ file_path = $la.file_path; offset = $offset }) }
+function Kurz([string]$id, [int]$von, [int]$anz) { return (E $id -datei @{ startLine = $von; numLines = $anz; totalLines = 178; truncatedByTokenCap = $true }) }
+$l1 = A 't1' 'Read' $la; $k1 = Kurz 't1' 1 137
+$weiter = { param($f, $h) Pruefe "$($f.titel) (weiter ab $($f.modul))" ((Nennt $h.grund '50_Lang/AGENTS.md') -and $h.grund -match "ab Zeile $($f.modul) mit offset" -and $h.grund -notmatch 'einmal ganz lesen') $h.grund }
+foreach ($f in @(
+    @('ungekuerzt: frei', @($l1, (E 't1' -datei @{ startLine = 1; numLines = 178; totalLines = 178 })), ''),
+    @('gekuerzt: gesperrt', @($l1, $k1), '138'),
+    @('gekuerzt, Rest nachgelesen: frei', @($l1, $k1, (L 't2' 138), (E 't2')), ''),
+    @('gekuerzt, Rest mit Luecke: gesperrt', @($l1, $k1, (L 't2' 140), (E 't2')), '138'),
+    @('zweimal gekuerzt gelesen: gesperrt', @($l1, $k1, (A 't2' 'Read' $la), (Kurz 't2' 1 137)), '138'),
+    @('auch der Rest gekuerzt: gesperrt', @($l1, $k1, (L 't2' 138), (Kurz 't2' 138 20)), '158'),
+    @('Rest in zwei Zuegen: frei', @($l1, $k1, (L 't2' 138), (Kurz 't2' 138 20), (L 't3' 158), (E 't3')), ''),
+    @('zwei Lesungen im selben Zug, die erste gekuerzt: frei', @($l1, (L 't2' 138), $k1, (E 't2')), ''),
+    @('gekuerzt trotz offset und limit: gesperrt', @((A 't1' 'Read' @{ file_path = $la.file_path; offset = 1; limit = 178 }), $k1), '138'),
+    @('gekuerzt, danach cat: frei', @($l1, $k1, (A 't2' 'Bash' (B "cat '$R/50_Lang/AGENTS.md'")), (E 't2')), ''),
+    @('ganz gelesen, spaeter gekuerzt: frei', @($l1, (E 't1'), (A 't2' 'Read' $la), (Kurz 't2' 1 137)), ''),
+    @('gekuerzt und behalten: gesperrt', @($l1, $k1, $beide), '138'),
+    @('gekuerzt, Rest nachgelesen, beide behalten: frei', @($l1, $k1, (L 't2' 138), (E 't2'), (K @('a-t1', 'e-t1', 'a-t2', 'e-t2'))), ''))) {
+    Plane $f[0] 'Write' $zl @() $f[1] $(if ($f[2]) { $weiter } else { $istFrei }) $f[2]
+}
+Plane 'gekuerzt, verdichtet, nur der Rest danach gelesen: gesperrt' 'Write' $zl @() @($l1, $k1, (K @('a-t9')), (L 't2' 138), (E 't2')) { param($f, $h) Pruefe $f.titel (Nennt $h.grund '50_Lang/AGENTS.md') $h.grund }
+Plane 'ohne Lesung: ganz lesen, mit Hinweis auf den Rest' 'Write' $zl @() @() { param($f, $h) Pruefe $f.titel ($h.grund -match 'einmal ganz lesen' -and $h.grund -match 'nur einen Teil') $h.grund }
+Warte
+Neu @($l1); $g = Lauf $zl 'Write'
+Pruefe 'Ordner: Lesung noch ohne Ergebnis geht durch wie bisher' ($g -eq '') $g
+Dazu @($k1); $g = Lauf $zl 'Write'
+Pruefe 'Ordner: danach als gekuerzt erkannt, das bestandene Urteil faellt neu' ($g -match 'ab Zeile 138 mit offset') $g
+Dazu @((L 't2' 138), (E 't2')); $g = Lauf $zl 'Write'
+Pruefe 'Ordner: Rest nachgelesen, frei' ($g -eq '') $g
+Neu @($r1); $g = Lauf
+Pruefe 'Regelmodul: Lesung noch ohne Ergebnis geht durch wie bisher' ($g -eq '') $g
+Dazu @($k1); $g = Lauf
+Pruefe 'Regelmodul: danach als gekuerzt erkannt, das bestandene Urteil faellt neu' ((Nennt $g $git) -and $g -match 'ab Zeile 138 mit offset') $g
+Lege $git
+
+Warte
 "8 Die Sperre haelt die Arbeit nie ganz an"
 $tp = Transkript @($START); $sid = 'not-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
 $folge = @(1..5 | ForEach-Object { [string]((Hook 'Bash' $c @() @{} @() $tp $sid).grund -ne '') })
